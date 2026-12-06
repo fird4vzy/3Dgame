@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { NIGHT_PAINT_GLSL } from './nightPaint';
 
 /**
  * Atmospheric perspective for a world you can walk all the way round.
@@ -44,6 +45,11 @@ export const atmosphereUniforms = {
   atmoParams: { value: new THREE.Vector4(0.012, 0.05, 0.55, 0.6) },
   /** Radius at which the mist is densest. */
   atmoSeaRadius: { value: 58.5 },
+  /**
+   * How far to paint night into each material, 0..1. Only for a tier with no
+   * grade pass, which otherwise does it for the whole frame (nightPaint).
+   */
+  atmoNight: { value: 0 },
 };
 
 const FOG_PARS_VERTEX = /* glsl */ `
@@ -70,6 +76,8 @@ const FOG_PARS_FRAGMENT = /* glsl */ `
   uniform vec3 atmoMistColour;
   uniform vec4 atmoParams;
   uniform float atmoSeaRadius;
+  uniform float atmoNight;
+  ${NIGHT_PAINT_GLSL}
 #endif
 `;
 
@@ -98,6 +106,12 @@ const FOG_FRAGMENT = /* glsl */ `
   atmoColour += atmoSunColour * ( pow( atmoSun, 8.0 ) * 0.55 + pow( atmoSun, 48.0 ) * 0.45 ) * atmoParams.w;
 
   gl_FragColor.rgb = mix( gl_FragColor.rgb, atmoColour, atmoAmount );
+
+  // Night painted in, where no grade pass will (atmoNight is 0 otherwise).
+  // The colour is display-encoded here; squaring is near enough to linear.
+  if ( atmoNight > 0.0 ) {
+    gl_FragColor.rgb = sqrt( max( lumenPaintNight( gl_FragColor.rgb * gl_FragColor.rgb, atmoNight ), 0.0 ) );
+  }
 #endif
 `;
 

@@ -176,13 +176,14 @@ async function bootstrap(): Promise<void> {
     const reduce = settings.prefersReducedMotion;
     input.setAlwaysRun(s.alwaysRun);
     scene.setDayCycle(s.dayNight, first);
+    scene.setWeather(s.weather);
     scene.rig.setLookOptions({ sensitivity: s.cameraSensitivity, invertY: s.invertY, reduceMotion: reduce });
     ui.setReduceMotion(reduce);
     dialogueOverlay.setInstant(reduce);
   };
   applyPlaySettings();
   first = false;
-  for (const key of ['alwaysRun', 'cameraSensitivity', 'invertY', 'reduceMotion', 'dayNight'] as const) {
+  for (const key of ['alwaysRun', 'cameraSensitivity', 'invertY', 'reduceMotion', 'dayNight', 'weather'] as const) {
     settings.observe(key, applyPlaySettings);
   }
 
@@ -220,6 +221,16 @@ async function bootstrap(): Promise<void> {
       ? new DebugOverlay(document.body)
       : null;
 
+  // The hour goes into the save every few seconds of play; a write is
+  // debounced and tiny, and a reload opens at the hour it left.
+  let hourClock = 0;
+  const keepHour = (): void => {
+    if (scene.isMenuMode) return;
+    save.update((draft) => {
+      draft.progress.hour = Math.round(scene.clock.hour * 100) / 100;
+    });
+  };
+
   const loop = new GameLoop({
     beginFrame: (dt) => input.beginFrame(dt),
     fixedUpdate: (dt) => scene.fixedUpdate(dt),
@@ -230,9 +241,16 @@ async function bootstrap(): Promise<void> {
       hud.setObjective(objectiveFor(scene));
       hud.setMinimapData(scene.minimapMarkers, scene.illuminationFraction);
       hud.setSpells(scene.spells.slots);
+      hud.setTime(scene.dayReading);
+      hourClock += dt;
+      if (hourClock > 10) {
+        hourClock = 0;
+        keepHour();
+      }
       hud.update(dt, scene.player.object3D.position, scene.cameraForward);
       touch.update();
       soundBoard.updateListener(renderer.camera);
+      soundBoard.setRain(scene.weather.state.rain);
       ui.update(dt);
       renderer.updateAdaptiveResolution(loop.fps, dt);
       debug?.update(dt, loop, scene.controller, scene.player.object3D.position);
@@ -404,6 +422,9 @@ function wireMenuFlow(game: Game): void {
 
   bus.on('ui:requestQuit', () => {
     void ui.transitions.wrap(() => {
+      save.update((draft) => {
+        draft.progress.hour = Math.round(scene.clock.hour * 100) / 100;
+      });
       save.flush();
       // The menu sits in orbit, so the world's ambience has no business
       // playing over it.
@@ -701,9 +722,17 @@ function wireGameplay(game: Game): void {
     });
     bus.emit('festival:started');
 
-    // Let the last district catch and the first fireworks go up before the
-    // card comes down over them.
-    window.setTimeout(() => {
+    // Let the last district catch, the day run on to the golden hour and the
+    // first fireworks go up before the card comes down over them.
+    const delivered = performance.now();
+    const whenEvening = (show: () => void): void => {
+      if (scene.clock.isHurrying) {
+        window.setTimeout(() => whenEvening(show), 250);
+        return;
+      }
+      window.setTimeout(show, Math.max(4200 - (performance.now() - delivered), 2600));
+    };
+    whenEvening(() => {
       if (scene.isMenuMode || state.current !== 'playing') return;
       state.send('finalDelivery');
       // The world goes on — the fireworks are the point — but she stands still.
@@ -724,7 +753,7 @@ function wireGameplay(game: Game): void {
           journalTotal: scene.journal.total,
         }),
       );
-    }, 4200);
+    });
   });
 }
 

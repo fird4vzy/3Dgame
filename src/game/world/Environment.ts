@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { atmosphereUniforms } from '@engine/render/Atmosphere';
 import { PLANET_RADIUS, SEA_LEVEL_RADIUS } from '@config/constants';
 import { Skydome, type SkyState } from './Skydome';
+import type { WeatherState } from './Weather';
 import { carryTangent } from './skyFrame';
 import {
   LIGHT_HANDOVER,
@@ -271,6 +272,8 @@ export interface EnvironmentFrame {
   menu: boolean;
   /** The hour of the day, 0–24 (`DayClock`). */
   hour: number;
+  /** What the weather is doing (`Weather`); fair if absent. */
+  weather?: WeatherState;
 }
 
 const _up = new THREE.Vector3();
@@ -285,6 +288,13 @@ const _basis = new THREE.Matrix4();
 const _euler = new THREE.Euler();
 const _a = new THREE.Color();
 const _b = new THREE.Color();
+const _grey = new THREE.Color();
+
+/** Toward a grey of the same brightness, and dimmer: what an overcast does to a colour. */
+function greyOut(colour: THREE.Color, amount: number, dim: number): void {
+  const luma = colour.r * 0.2126 + colour.g * 0.7152 + colour.b * 0.0722;
+  colour.lerp(_grey.setRGB(luma, luma, luma), amount).multiplyScalar(dim);
+}
 
 function blendColour(target: THREE.Color, from: string, to: string, t: number): THREE.Color {
   return target.set(from).lerp(_b.set(to), t);
@@ -331,6 +341,7 @@ export class Environment {
   private readonly pmrem: THREE.PMREMGenerator;
   private envTarget: THREE.WebGLRenderTarget | null = null;
   private capturedAt = -1;
+  private capturedCloud = 0;
   private readonly capturedSun = new THREE.Vector3();
   private captureClock = 0;
 
@@ -362,6 +373,8 @@ export class Environment {
     mistBand: new THREE.Color(),
     lowland: new THREE.Color(),
     farHaze: 0.5,
+    rainVeil: 0,
+    mistVeil: 0,
     time: 0,
   };
   /**
@@ -382,6 +395,7 @@ export class Environment {
   private frameSet = false;
   private goldenLevel = 0;
   private height = 0.5;
+  private darkness = 0;
   private hazeDensity = 0.01;
   private mistDensity = 0.04;
   private hemiIntensity = 0.3;
@@ -438,9 +452,12 @@ export class Environment {
     return this.height;
   }
 
-  /** 0 by day, 1 once the stars are out. */
+  /**
+   * 0 by day, 1 once it is dark: for the night grade, the windows and the
+   * fireflies. Clouds hide the stars, not the dark, so this ignores them.
+   */
   get night(): number {
-    return this.state.night;
+    return this.darkness;
   }
 
   /** The current far-air colour, for anything that must match the horizon. */
@@ -492,7 +509,8 @@ export class Environment {
     sunDirection(hour, _sunLocal);
     moonDirection(hour, _moonLocal);
     this.height = _sunLocal.y;
-    this.blendMood(frame.illumination, _sunLocal.y);
+    const weather = frame.menu ? undefined : frame.weather;
+    this.blendMood(frame.illumination, _sunLocal.y, weather);
     this.state.time = frame.elapsed;
 
     // Local frame at the player, carried rather than rebuilt (see frameAxis).
@@ -516,17 +534,20 @@ export class Environment {
     _lightLocal.copy(sunUp > SKY_HANDOVER ? _sunLocal : _moonLocal);
     toWorld(_lightLocal, s.lightDir);
     s.lightStrength = skyLightStrength(sunUp, moonUp);
-    s.night = starlight(sunUp);
+    // A cloud deck hides the stars and the moon, and the moon's light.
+    const overcast = weather?.cloud ?? 0;
+    this.darkness = starlight(sunUp);
+    s.night = this.darkness * (1 - overcast);
     // The moon comes out as the sun goes down.
     const moonShows =
       (1 - THREE.MathUtils.smoothstep(sunUp, -0.12, 0.08)) * THREE.MathUtils.smoothstep(moonUp, -0.03, 0.04);
-    s.moonColour.copy(MOON.sky).multiplyScalar(moonShows);
+    s.moonColour.copy(MOON.sky).multiplyScalar(moonShows * (1 - overcast));
 
     // One light casts the shadows: the sun's while it is up, the moon's
     // after. Both are dark at the handover.
     const byMoon = sunUp <= LIGHT_HANDOVER;
     if (byMoon) {
-      this.keyIntensity = MOON.intensity * moonlight(sunUp, moonUp);
+      this.keyIntensity = MOON.intensity * moonlight(sunUp, moonUp) * (1 - overcast * 0.85);
       this.sun.color.copy(MOON.light);
     } else {
       this.keyIntensity = this.sunIntensity * sunlight(sunUp);
@@ -571,11 +592,13 @@ export class Environment {
     this.captureClock += dt;
     const moved =
       Math.abs(frame.illumination - this.capturedAt) > 0.01 ||
+      Math.abs(overcast - this.capturedCloud) > 0.03 ||
       this.capturedSun.angleTo(_sunLocal) > RECAPTURE_TURN ||
       Math.abs(this.capturedSun.y - _sunLocal.y) > RECAPTURE_RISE;
     if (this.capturedAt < 0 || (moved && this.captureClock > 0.25)) {
       this.capture();
       this.capturedAt = frame.illumination;
+      this.capturedCloud = overcast;
       this.capturedSun.copy(_sunLocal);
       this.captureClock = 0;
     }
@@ -601,7 +624,7 @@ export class Environment {
    * The moods, blended: the day chosen by how far the planet is lit, then on
    * through gold and the blue hour to night by how high the sun is.
    */
-  private blendMood(illumination: number, sunHeight: number): void {
+  private blendMood(illumination: number, sunHeight: number, weather?: WeatherState): void {
     const lit = THREE.MathUtils.clamp(illumination, 0, 1);
     const golden = 1 - THREE.MathUtils.smoothstep(sunHeight, GOLDEN_AT, DAY_FROM);
     const twilight = 1 - THREE.MathUtils.smoothstep(sunHeight, TWILIGHT_AT, GOLDEN_AT);
@@ -648,11 +671,66 @@ export class Environment {
     this.mistDensity = scalar('mistDensity');
     this.hemiIntensity = scalar('hemiIntensity');
     this.envIntensity = scalar('envIntensity');
+    s.rainVeil = 0;
+    s.mistVeil = 0;
+    if (weather) this.applyWeather(weather);
 
     // The colour scattered toward the eye is the sun's colour at a strength
     // that reads as glow, not as a second sun. It outlasts the sun's direct
     // light by the length of the afterglow, and is gone by night.
     s.sunColour.copy(this.sunLightColour).multiplyScalar(0.55 + this.sunIntensity * 0.12);
+  }
+
+  /**
+   * The weather over whatever the hour has made of the sky (docs/34). An
+   * overcast greys every colour toward its own brightness and dims it, takes
+   * most of the sun's direct light (so the shadows go soft and faint) and
+   * draws a deck over the sky; rain darkens it further and thickens the air;
+   * mist lies in the hollows and hides the far country, Fuji with it.
+   */
+  private applyWeather(w: WeatherState): void {
+    const s = this.state;
+    // An overcast sky is one even grey, as bright as the air is at this hour:
+    // the gaps between clouds go the same grey as the clouds, or a rain sky
+    // reads as white cumulus on a dark one.
+    const air = s.haze.r * 0.2126 + s.haze.g * 0.7152 + s.haze.b * 0.0722;
+    const deck = w.cloud * 0.85;
+    s.zenith.lerp(_grey.setScalar(air * 0.8), deck);
+    s.mid.lerp(_grey.setScalar(air * 0.88), deck);
+    s.horizon.lerp(_grey.setScalar(air * 0.96), deck);
+    s.cloudLit.lerp(_grey.setScalar(air * 1.02), deck);
+    s.cloudShade.lerp(_grey.setScalar(air * 0.74), deck);
+    // The land and the air go grey toward their own brightness.
+    for (const colour of [
+      s.haze,
+      s.ground,
+      s.fujiRock,
+      s.fujiSnow,
+      s.ridgeFar,
+      s.ridgeNear,
+      s.mistBand,
+      s.lowland,
+      atmosphereUniforms.atmoMistColour.value,
+      this.ambient.color,
+    ]) {
+      greyOut(colour, w.cloud * 0.7, 1);
+    }
+    // Rain darkens all of it.
+    const dim = 1 - 0.12 * w.cloud - 0.22 * w.rain;
+    for (const colour of [s.zenith, s.mid, s.horizon, s.haze, s.cloudLit, s.cloudShade, s.ground, this.ambient.color]) {
+      colour.multiplyScalar(dim);
+    }
+    s.cloudCover = THREE.MathUtils.lerp(s.cloudCover, 0.97, w.cloud);
+    s.glow *= 1 - 0.8 * w.cloud;
+    this.sunIntensity *= 1 - 0.85 * w.cloud;
+    this.hemiIntensity *= 1 + 0.15 * w.cloud;
+    this.hazeDensity *= 1 + 0.9 * w.mist + 0.7 * w.rain;
+    this.mistDensity *= 1 + 2.6 * w.mist + 0.8 * w.rain;
+    // The far country: rain and a heavy deck veil all of it, the summit too;
+    // mist lies in the valleys and leaves the mountain standing over it.
+    s.farHaze = THREE.MathUtils.lerp(s.farHaze, 0.9, Math.max(w.mist, w.rain) * 0.8);
+    s.rainVeil = Math.min(0.92, 0.82 * w.rain + 0.22 * w.cloud);
+    s.mistVeil = 0.9 * w.mist;
   }
 
   /** Re-render the sky into the image-based lighting, in the canonical frame. */

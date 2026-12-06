@@ -136,6 +136,8 @@ export const FAR_COUNTRY_GLSL = /* glsl */ `
 
         // The foot is lost in the air; the summit stands clear of it.
         float veil = uFarHaze * mix(0.16, 0.86, pow(1.0 - r, 2.2));
+        // Weather: rain hides all of it, mist only the foot.
+        veil = max(veil, max(uRainVeil, uMistVeil * pow(1.0 - r, 1.4)));
         body = mix(body, air, clamp(veil, 0.0, 0.96));
         colour = mix(colour, body, inside);
       }
@@ -146,7 +148,7 @@ export const FAR_COUNTRY_GLSL = /* glsl */ `
     float farIn = smoothstep(-aa, aa, farTop - h);
     if (farIn > 0.0) {
       float depth = clamp((farTop - h) / 0.09, 0.0, 1.0);
-      vec3 ridge = mix(uRidgeFar, air, clamp(uFarHaze * 0.78, 0.0, 0.95));
+      vec3 ridge = mix(uRidgeFar, air, clamp(max(uFarHaze * 0.78, max(uRainVeil, uMistVeil)), 0.0, 0.95));
       // Mist gathers at the foot of every range, which is what separates it
       // from the one in front.
       ridge = mix(ridge, uMistBand, depth * 0.75);
@@ -159,7 +161,7 @@ export const FAR_COUNTRY_GLSL = /* glsl */ `
     if (nearIn > 0.0) {
       float depth = clamp((nearTop - h) / 0.11, 0.0, 1.0);
       float trees = noise(around * 60.0 + h * 40.0);
-      vec3 ridge = mix(uRidgeNear * (0.9 + trees * 0.2), air, clamp(uFarHaze * 0.42, 0.0, 0.9));
+      vec3 ridge = mix(uRidgeNear * (0.9 + trees * 0.2), air, clamp(max(uFarHaze * 0.42, max(uRainVeil, uMistVeil) * 0.85), 0.0, 0.9));
       ridge = mix(ridge, uMistBand, depth * depth * 0.8);
       colour = mix(colour, ridge, nearIn);
     }

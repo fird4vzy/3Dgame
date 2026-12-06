@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BlendFunction, Effect } from 'postprocessing';
+import { NIGHT_PAINT_GLSL } from './nightPaint';
 
 /**
  * The final colour grade.
@@ -13,12 +14,9 @@ import { BlendFunction, Effect } from 'postprocessing';
  * - **Gentle S-curve contrast**, applied in a perceptual (square-root) space
  *   so it bites on mid-tones rather than crushing shadows.
  * - **Saturation** back up after AgX, which desaturates on its way through.
- * - **Night**, the way a painter does it rather than the way light does it.
- *   Green grass under blue moonlight is still green, only darker, and read
- *   as afternoon. Painted nights are blue: what the moon lights goes blue and
- *   loses most of its colour. What a lamp lights keeps its warmth — it is
- *   brighter than moonlight, or redder than anything the moon lights — and
- *   what is blue already, the sky and moonlit snow, is left alone.
+ * - **Night**, the way a painter does it rather than the way light does it
+ *   (`nightPaint`): what the moon lights goes blue, lamplight and blue things
+ *   keep their colour.
  *
  * Runs after tone mapping, on display-range values.
  */
@@ -28,6 +26,7 @@ uniform vec3 gain;
 uniform float contrast;
 uniform float saturation;
 uniform float night;
+${NIGHT_PAINT_GLSL}
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec3 c = max(inputColor.rgb, 0.0);
@@ -41,16 +40,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(luma), c, saturation);
 
-  if (night > 0.001) {
-    luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    // Lamplight is brighter than moonlight, or at least redder and not dim:
-    // a red gate under the moon is still a moonlit thing.
-    float warm = smoothstep(0.01, 0.06, c.r - max(c.g, c.b * 1.2)) * smoothstep(0.05, 0.14, luma);
-    float lamplit = max(warm, smoothstep(0.12, 0.3, luma));
-    float blue = smoothstep(0.0, 0.04, c.b - max(c.r, c.g));
-    vec3 moonlit = luma * vec3(0.55, 0.85, 1.6);
-    c = mix(c, moonlit, night * 0.6 * (1.0 - lamplit) * (1.0 - blue));
-  }
+  if (night > 0.001) c = lumenPaintNight(c, night);
 
   outputColor = vec4(max(c, 0.0), inputColor.a);
 }
@@ -64,6 +54,9 @@ export interface GradeOptions {
 }
 
 export class GradeEffect extends Effect {
+  private readonly baseContrast: number;
+  private readonly baseSaturation: number;
+
   constructor(options: GradeOptions = {}) {
     super('GradeEffect', fragmentShader, {
       blendFunction: BlendFunction.NORMAL,
@@ -79,6 +72,18 @@ export class GradeEffect extends Effect {
         ['night', new THREE.Uniform(0)],
       ]),
     });
+    this.baseContrast = options.contrast ?? 1.06;
+    this.baseSaturation = options.saturation ?? 1.06;
+  }
+
+  /**
+   * 0 fair, 1 a full overcast: an overcast day is softer and duller than a
+   * sunny one — less colour, less contrast — which the light alone, falling
+   * on the same painted greens, does not do.
+   */
+  setOvercast(amount: number): void {
+    this.uniforms.get('saturation')!.value = this.baseSaturation * (1 - 0.24 * amount);
+    this.uniforms.get('contrast')!.value = this.baseContrast * (1 - 0.06 * amount);
   }
 
   /** 0 by day, 1 at night: how far the picture is painted as night. */

@@ -3,6 +3,7 @@ import type { EventBus } from '@core/events/EventBus';
 import type { DeviceKind } from '@core/events/EventMap';
 import { walkingDistance } from '@game/world/placement';
 import { Minimap } from './Minimap';
+import { DayDial, type DayReading } from './DayDial';
 import { icon } from '../icons';
 import type { MinimapMarker } from '@game/world/mapMarkers';
 import type { SpellSlot } from '@game/systems/SpellSystem';
@@ -59,6 +60,7 @@ const FIZZLES: Record<string, string> = {
  */
 export class Hud {
   private readonly minimap: Minimap;
+  private readonly dayDial: DayDial;
   private markers: readonly MinimapMarker[] = [];
   private litFraction = 0;
 
@@ -195,6 +197,7 @@ export class Hud {
     this.renderSpellKeys();
 
     this.minimap = new Minimap(this.root);
+    this.dayDial = new DayDial(this.root);
     this.root.append(
       this.objective,
       this.compass,
@@ -329,6 +332,11 @@ export class Hud {
   }
 
   /** The spell bar: which are known, cooling, holding. Called every frame. */
+  /** The hour and the sun, for the clock over the minimap. */
+  setTime(reading: DayReading): void {
+    this.dayDial.update(reading);
+  }
+
   setSpells(slots: readonly SpellSlot[]): void {
     const anyKnown = slots.some((slot) => slot.known);
     this.spellBar.dataset.hidden = String(!anyKnown || this.photo);
@@ -405,6 +413,7 @@ export class Hud {
     }
 
     this.minimap.setVisible(!this.photo);
+    this.dayDial.setVisible(!this.photo);
     this.minimap.update(playerPosition, cameraForward, this.markers, this.litFraction);
 
     if (!this.target) return;

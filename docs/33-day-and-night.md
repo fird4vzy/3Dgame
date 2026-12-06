@@ -158,6 +158,10 @@ hour itself is not saved: a load starts at 09:00, like a new run.
 
 ## Still open
 
+Most of this list is done in [docs/34](34-weather-windows-and-the-hour.md):
+weather, lit windows, blue nights on the low tier, the hour shown and saved,
+and the shadow cost at a low sun, which was counted and does not change.
+
 - No weather.
 - Houses have no lit windows of their own. Lamps light their fronts, and the
   machiya's painted windows read as lit, but a lit district at night is lit

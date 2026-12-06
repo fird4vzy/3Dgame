@@ -58,6 +58,10 @@ export interface SkyState {
   lowland: THREE.Color;
   /** 0..1, how much air stands between here and the far country. */
   farHaze: number;
+  /** 0..1, rain or cloud drawn over the whole far country, the mountain's summit too. */
+  rainVeil: number;
+  /** 0..1, mist lying in the valleys: the ridges and the mountain's foot, not its summit. */
+  mistVeil: number;
   time: number;
 }
 
@@ -127,6 +131,8 @@ export class Skydome {
         uMistBand: { value: new THREE.Color('#e9f1f6') },
         uLowland: { value: new THREE.Color('#a8c4b4') },
         uFarHaze: { value: 0.5 },
+        uRainVeil: { value: 0 },
+        uMistVeil: { value: 0 },
         uTime: { value: 0 },
         uEnvMode: { value: options.envMode ? 1 : 0 },
       },
@@ -168,6 +174,8 @@ export class Skydome {
         uniform vec3 uMistBand;
         uniform vec3 uLowland;
         uniform float uFarHaze;
+        uniform float uRainVeil;
+        uniform float uMistVeil;
         uniform float uTime;
         uniform float uEnvMode;
 
@@ -421,6 +429,8 @@ export class Skydome {
     colour('uMistBand').copy(state.mistBand);
     colour('uLowland').copy(state.lowland);
     u.uFarHaze!.value = state.farHaze;
+    u.uRainVeil!.value = state.rainVeil;
+    u.uMistVeil!.value = state.mistVeil;
     u.uTime!.value = state.time;
   }
 

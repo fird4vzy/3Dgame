@@ -60,9 +60,13 @@ import { loadInstancedProp, type InstancedPropOptions } from '@engine/render/ins
 import { loadStylisedModel } from '@engine/render/stylise';
 import { createStarfield } from '@game/world/Skydome';
 import { Environment } from '@game/world/Environment';
-import { DayClock, FESTIVAL_HOUR, isFestivalNight, isLanternHour } from '@game/world/DayCycle';
+import { DayClock, FESTIVAL_HOUR, isFestivalNight, isLanternHour, starlight, sunDirection } from '@game/world/DayCycle';
+import { Weather } from '@game/world/Weather';
+import { Rain } from '@game/world/Rain';
+import { WINDOWS, WindowGlow, windowsLit } from '@game/world/WindowGlow';
 import { HorizonInstances } from '@engine/render/HorizonInstances';
 import { LightPool } from '@engine/render/LightPool';
+import { atmosphereUniforms } from '@engine/render/Atmosphere';
 import { GrassField } from '@game/world/GrassField';
 import { plantTrees, updateTrees, type TreeSpecies } from '@game/world/Trees';
 import { WaterReflection } from '@game/world/WaterReflection';
@@ -80,6 +84,8 @@ const _charFacing = new THREE.Vector3();
 const _characterUp = new THREE.Vector3();
 const _camForward = new THREE.Vector3();
 const _tint = new THREE.Color();
+const _dialSun = new THREE.Vector3();
+const _rainUp = new THREE.Vector3();
 const DUSK_TINT = new THREE.Color('#7f8aa8');
 const LIT_TINT = new THREE.Color('#ffffff');
 const _emitUp = new THREE.Vector3();
@@ -151,6 +157,11 @@ export class PlanetScene implements IScene {
   readonly spells: SpellSystem;
   /** The hour, and how it turns (docs/33). */
   readonly clock = new DayClock();
+  /** Fair days, showers, mist before dawn (docs/34). */
+  readonly weather = new Weather();
+  private rain!: Rain;
+  /** Houses whose painted windows light at night, and the district each belongs to. */
+  private readonly windowGlows: Array<{ glow: WindowGlow; district: DistrictId }> = [];
   /** The spells in the world: the thread, the meadows, the light at her feet. */
   spellEffects!: SpellEffects;
   activities!: Activities;
@@ -382,13 +393,12 @@ export class PlanetScene implements IScene {
       },
     );
 
-    // Ignition throws motes up from each lamp as it catches.
+    // Ignition throws motes up from each lamp as it catches. The last one to
+    // catch runs the day on to the festival's evening, the lamps and the sky
+    // together.
     this.bus.on('district:igniting', ({ district }) => {
       this.burstDistrict(district as DistrictId);
-    });
-    // The last district lit: the day runs on to the festival's evening.
-    this.bus.on('district:lit', ({ litCount }) => {
-      if (litCount >= this.districts.all.length) this.beginFestivalEvening();
+      if (this.districts.all.every((d) => d.lit)) this.beginFestivalEvening();
     });
 
     this.activities = new Activities({
@@ -452,6 +462,7 @@ export class PlanetScene implements IScene {
     litDistricts: readonly string[];
     collectedShards: readonly string[];
     journal: JournalData;
+    hour?: number | null;
   }): void {
     this.quests.restore(progress.completedContracts);
     this.illumination.restore(progress.litDistricts);
@@ -460,8 +471,16 @@ export class PlanetScene implements IScene {
     this.spells.setDeliveries(progress.completedContracts.length, false);
     this.activities.refresh();
     this.refreshNpcPrompts();
-    // A finished game keeps the festival's evening if the day is held.
-    if (this.illuminationFraction > 0.999) this.clock.setStill(FESTIVAL_HOUR, true);
+    // The hour she left at; a world not yet out in opens in the morning. The
+    // weather starts fair from there.
+    if (typeof progress.hour === 'number') this.clock.set(progress.hour);
+    this.weather.reset(this.clock.hour);
+    // A finished game keeps the festival's evening if the day is held, and
+    // its evenings clear.
+    if (this.illuminationFraction > 0.999) {
+      this.clock.setStill(FESTIVAL_HOUR, true);
+      this.weather.setFestival(true);
+    }
   }
 
   /**
@@ -470,6 +489,9 @@ export class PlanetScene implements IScene {
    * day (Settings) is held there from now on.
    */
   private beginFestivalEvening(): void {
+    // The sky clears for it, and the evenings after stay clear.
+    this.weather.setFestival(true);
+    this.weather.clearUp();
     this.clock.setStill(FESTIVAL_HOUR);
     const hour = this.clock.hour;
     if (this.clock.isTurning && hour >= 5 && hour < FESTIVAL_HOUR - 0.02) this.clock.hurryTo(FESTIVAL_HOUR);
@@ -478,6 +500,11 @@ export class PlanetScene implements IScene {
   /** Let the day turn, or hold it (Settings). `instant` at boot, so a load does not open on a time-lapse. */
   setDayCycle(turning: boolean, instant = false): void {
     this.clock.setTurning(turning, instant);
+  }
+
+  /** Weather on, or fair for good (Settings). */
+  setWeather(enabled: boolean): void {
+    this.weather.setEnabled(enabled);
   }
 
   /**
@@ -489,6 +516,7 @@ export class PlanetScene implements IScene {
    */
   resetRun(): void {
     this.clock.reset();
+    this.weather.reset(this.clock.hour);
     this.quests.reset();
     this.illumination.reset();
     this.shards.reset();
@@ -570,6 +598,17 @@ export class PlanetScene implements IScene {
   /** How far into dawn the sky is, for tooling and tests. */
   get skydomeDawn(): number {
     return this.environment?.dawn ?? 0;
+  }
+
+  /**
+   * The hour and how high the sun is, for the clock on the HUD. From the
+   * clock itself, not the sky, which is drawn a step later in the frame: after
+   * a jump in the hour the dial would paint the old sky.
+   */
+  get dayReading(): { hour: number; sunHeight: number; cloud: number; rain: number } {
+    const hour = this.clock.hour;
+    const { cloud, rain } = this.weather.state;
+    return { hour, sunHeight: sunDirection(hour, _dialSun).y, cloud, rain };
   }
 
   get isMenuMode(): boolean {
@@ -715,6 +754,7 @@ export class PlanetScene implements IScene {
     this.activities.update(dt, this.controller.smoothedPosition);
     if (!this.menuMode) {
       this.clock.update(dt);
+      this.weather.update(this.clock.hour);
       this.spells.tick(dt);
       this.spellEffects.update(dt);
     }
@@ -735,6 +775,7 @@ export class PlanetScene implements IScene {
     this.updatePetals(dt);
     this.updateParcelVisual(dt);
     this.updateLighthouse();
+    this.updateWindows();
     this.updateSteam(dt);
     this.updateSky();
     this.particles.update(dt, this.renderer.camera);
@@ -764,10 +805,18 @@ export class PlanetScene implements IScene {
         elapsed: this.skyClock,
         menu: this.menuMode,
         hour: this.clock.hour,
+        weather: this.weather.state,
       },
       dt,
     );
-    this.renderer.postFX.setNight(this.menuMode ? 0 : this.environment.night);
+    this.updateRain(dt);
+    // Night is painted by the grade pass, or, on a tier without one, by
+    // every material's fog chunk.
+    const night = this.menuMode ? 0 : this.environment.night;
+    const graded = this.renderer.postFX.isEnabled;
+    this.renderer.postFX.setNight(graded ? night : 0);
+    this.renderer.postFX.setOvercast(this.menuMode ? 0 : this.weather.state.cloud);
+    atmosphereUniforms.atmoNight.value = graded ? 0 : night;
     this.cullBelowHorizon();
     this.cullInstancesBelowHorizon(dt);
     if (this.photoMode) this.activities.frame(this.renderer.camera);
@@ -804,6 +853,7 @@ export class PlanetScene implements IScene {
     this.grass?.dispose();
     this.waterReflection?.dispose();
     this.fireflies.dispose();
+    this.rain.dispose();
     this.particles.dispose();
     this.spellEffects.dispose();
     this.character?.dispose();
@@ -894,6 +944,10 @@ export class PlanetScene implements IScene {
 
     this.fireflies = new Fireflies();
     scene.add(this.fireflies.mesh);
+
+    this.rain = new Rain(this.renderer.tier);
+    scene.add(this.rain.mesh);
+    this.weather.reset(this.clock.hour);
 
     this.petals = new Petals();
     scene.add(this.petals.mesh);
@@ -1056,7 +1110,7 @@ export class PlanetScene implements IScene {
           const spots = propSpots.filter((_, i) => i % IMPORTS.length === slot);
           const seed = def.id.length * 1300 + slot * 97;
           if (name === 'sakura' || name === 'momiji') this.addTrees(name, spots, height, seed);
-          else void this.addImportedProp(name, spots, height, seed);
+          else void this.addImportedProp(name, spots, height, seed, {}, def.id);
         });
       } else {
         for (const mesh of buildDistrictProps(def.id, propSpots, def.id.length * 331)) {
@@ -1524,6 +1578,29 @@ export class PlanetScene implements IScene {
     }
   }
 
+  /** The shower round the camera: pale streaks by day, dim ones at night. */
+  private updateRain(dt: number): void {
+    const camera = this.renderer.camera;
+    const amount = this.menuMode ? 0 : this.weather.state.rain;
+    _rainUp.copy(camera.position).normalize();
+    const brightness = 1 - 0.75 * starlight(this.environment.sunHeight);
+    this.rain.update(
+      dt,
+      amount,
+      camera,
+      _rainUp,
+      this.environment.landmarkDirection,
+      brightness,
+      this.renderer.renderer.domElement.height,
+    );
+  }
+
+  /** Windows light as the sun goes down, in the districts that are lit. */
+  private updateWindows(): void {
+    const evening = this.menuMode ? 0 : windowsLit(this.environment.sunHeight);
+    for (const { glow, district } of this.windowGlows) glow.set(evening * this.districts.get(district).light);
+  }
+
   /** The lighthouse lamp tracks The Spire's illumination. */
   private updateLighthouse(): void {
     if (!this.lighthouse) return;
@@ -1657,6 +1734,7 @@ export class PlanetScene implements IScene {
     height: number,
     seed: number,
     options: Partial<InstancedPropOptions> = {},
+    district?: DistrictId,
   ): Promise<void> {
     const mesh = await loadInstancedProp(
       `${import.meta.env.BASE_URL}assets/models/${name}.glb`,
@@ -1665,6 +1743,13 @@ export class PlanetScene implements IScene {
       { height, anchor: 'feet', scaleJitter: 0.12, harmonise: 0.08, ...options },
     );
     if (!mesh) return;
+
+    // Painted windows light at night in a lit district (WindowGlow). Before
+    // the mesh is first drawn: the glow is part of its shader.
+    const windows = WINDOWS[name];
+    if (windows && district) {
+      this.windowGlows.push({ glow: new WindowGlow(mesh.material as THREE.MeshToonMaterial, windows), district });
+    }
 
     // Static from here on: only the copies over the horizon are drawn.
     mesh.userData.horizonCull = true;
@@ -1965,10 +2050,14 @@ export class PlanetScene implements IScene {
       });
     }
     await this.addImportedProp('ishidoro', shrine.lanterns, 1.4, 8821, { scaleJitter: 0 });
-    await this.addImportedProp('shrine', [shrine.hall.position], 4.4, 9931, {
-      yaws: [shrine.hall.yaw],
-      scaleJitter: 0,
-    });
+    await this.addImportedProp(
+      'shrine',
+      [shrine.hall.position],
+      4.4,
+      9931,
+      { yaws: [shrine.hall.yaw], scaleJitter: 0 },
+      'bramblewood',
+    );
     this.addTrees('momiji', shrine.momiji, 4.8, 10007);
     this.addTrees('sakura', shrine.sakura, 5.8, 10009);
   }
@@ -2038,7 +2127,8 @@ export class PlanetScene implements IScene {
       this.renderer.camera,
       runtime.light,
       this.firefliesColour,
-      this.environment.night,
+      // They keep in out of the rain.
+      this.environment.night * (1 - this.weather.state.rain),
     );
   }
 

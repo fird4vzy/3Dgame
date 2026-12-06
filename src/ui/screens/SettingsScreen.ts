@@ -102,6 +102,7 @@ export function settingsControls(bus: EventBus, settings: SettingsManager): HTML
     group(t('settings.display')),
     quality(),
     toggle('settings.dayNight', 'dayNight'),
+    toggle('settings.weather', 'weather'),
     toggle('settings.reduceMotion', 'reduceMotion'),
     slider('settings.uiScale', 'uiScale', 0.8, 1.5, 0.05),
   ];

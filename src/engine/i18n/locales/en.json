@@ -47,6 +47,7 @@
   "settings.display": "Display",
   "settings.alwaysRun": "Run by default (Shift walks)",
   "settings.dayNight": "Day and night",
+  "settings.weather": "Weather",
   "settings.quality": "Graphics quality",
   "settings.quality.auto": "Automatic",
   "settings.quality.low": "Low",

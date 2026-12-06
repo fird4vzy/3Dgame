@@ -34,6 +34,9 @@ export const migrations: Record<number, (save: AnySave) => AnySave> = {
     delete settings.subtitles;
     return { ...save, schemaVersion: 3, settings };
   },
+  // v3 → v4: the hour of the day (docs/34). Nothing to convert — a save from
+  // before the day turned opens in the morning, and `fill` supplies the null.
+  3: (save) => ({ ...save, schemaVersion: 4 }),
 };
 
 export interface MigrationResult {
@@ -120,6 +123,10 @@ function fill(save: AnySave): SaveData {
       currentContract:
         typeof progress.currentContract === 'string' ? progress.currentContract : null,
       journal: fillJournal(progress.journal),
+      hour:
+        typeof progress.hour === 'number' && Number.isFinite(progress.hour) && progress.hour >= 0 && progress.hour < 24
+          ? progress.hour
+          : null,
     },
     settings: { ...DEFAULT_SETTINGS, ...(settings as object) },
     stats: {

@@ -25,8 +25,12 @@ export const MOODS = {
  * the interface hidden nobody would ever dismiss it: every shot would be the
  * menu's frozen frame.
  */
-export async function openGame(page, { port = process.env.LUMENPOST_PORT ?? '5173', hideUi = true } = {}) {
-  await page.goto(`http://localhost:${port}/`, { waitUntil: 'load' });
+export async function openGame(
+  page,
+  { port = process.env.LUMENPOST_PORT ?? '5173', hideUi = true, quality = null } = {},
+) {
+  // `quality`: low, medium or high, as `?quality=` would force it.
+  await page.goto(`http://localhost:${port}/${quality ? `?quality=${quality}` : ''}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__lumenpost?.scene?.playerCharacter, null, { timeout: 120000 });
   await page.evaluate(() => {
     const button = [...document.querySelectorAll('button')].find((b) => /^(Begin|Continue)$/.test(b.textContent.trim()));
@@ -58,15 +62,20 @@ export async function openGame(page, { port = process.env.LUMENPOST_PORT ?? '517
   }
 }
 
-/** Light these districts, darken the rest, and stop the clock at this hour. */
-export async function setMood(page, { lit, hour }) {
+/**
+ * Light these districts, darken the rest, stop the clock at this hour, and
+ * hold the weather (fair unless asked: a shot is only comparable to the last
+ * one if it is not raining in one of them).
+ */
+export async function setMood(page, { lit, hour, weather = 'clear' }) {
   await page.evaluate(
-    ({ lit, hour }) => {
+    ({ lit, hour, weather }) => {
       const s = window.__lumenpost.scene;
       s.clock.hold(hour);
+      s.weather.hold(weather);
       s.illumination.reset();
       s.illumination.restore(lit);
     },
-    { lit, hour },
+    { lit, hour, weather },
   );
 }

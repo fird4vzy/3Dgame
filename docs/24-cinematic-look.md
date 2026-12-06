@@ -82,8 +82,8 @@ and view (`shoot-moods`). The HUD adds ~1.3 ms. Tier scaling: grass density
 
 - The Meshy bamboo and buildings are base-colour-only textures; they hold up,
   but normal maps would lift them.
-- Day and night are built ([`docs/33`](33-day-and-night.md)); weather, the
-  reference's other mood, is not.
+- Day and night ([`docs/33`](33-day-and-night.md)) and weather
+  ([`docs/34`](34-weather-windows-and-the-hour.md)) are built.
 - The VRM player is MToon-shaded (anime); she reads fine against the valley
   but does not receive the atmosphere's sun glow. (She was briefly a
   physically shaded Meshy model, docs/26; the VRM is back since docs/27.)

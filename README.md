@@ -88,7 +88,13 @@ data is authored in.
   sixteen minutes, with a long golden evening and a night of about five:
   the sun crosses the sky and sets beside the mountain, the moon rises over
   it, stars come out behind the clouds, and the lit districts are islands of
-  lamplight in a blue night. Settings can hold it at day
+  lamplight in a blue night, their houses' windows lit. The hour is on the
+  HUD and in the save. Settings can hold it at day
+- **Weather** ([`docs/34`](docs/34-weather-windows-and-the-hour.md)): fair
+  days, clouding over, a shower now and then with rain you can hear, mist in
+  the valley before dawn with Fuji standing over it. The first morning is
+  always fair and the festival's evenings are kept clear; Settings can switch
+  it off
 - **The festival**: the last delivery runs the day on to the golden hour, and
   every evening after that there are fireworks over the mountain and the
   residents let sky lanterns go
@@ -96,7 +102,7 @@ data is authored in.
   round: a thread of light to whoever is waiting, a feather-light jump onto
   the roofs, a meadow that opens round her feet and stays, fireflies that
   find what is lost, and sky lanterns for the festival
-- 318 unit tests, two browser suites including a scripted playthrough
+- 331 unit tests, two browser suites including a scripted playthrough
 
 Payload today: 0.3 MB gzipped JS, 6.6 MB of models, 16.5 MB for the VRM plus
 0.5 MB of captured clips, 2.2 MB of audio. Grass, trees, leaf textures, sky
@@ -112,7 +118,7 @@ Lighting is judged in pictures, not numbers (dev server running):
 
 ```bash
 node tools/shoot-moods.mjs out/     # 6 views × 4 moods (dormant, awake, golden, night), with frame times
-node tools/shoot-day.mjs out/       # the same three views across a whole day, on one sheet
+node tools/shoot-day.mjs out/       # the same three views across a whole day, on one sheet (--weather=rain, --quality=low, --hud)
 node tools/shoot-lagoon.mjs out/    # the water and its reflections
 node tools/shoot-world.mjs out/     # the original fixed viewpoints
 node tools/shoot-player.mjs out/    # the courier in the game: back, front, four moods, walk, run, lantern

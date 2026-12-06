@@ -612,7 +612,40 @@ function ambSpire() {
   return normalise(seamless(out), 0.3);
 }
 
+/**
+ * Rain, to lie over any district's bed (docs/34): a steady bright hiss for the
+ * shower in the air, a softer body under it for the rain on leaves and roofs,
+ * and a scatter of close drops — short ticks, and now and then one that rings
+ * off something.
+ */
+function ambRain() {
+  const out = ambBuffer();
+  windBed(out, { lowpass: 0.62, highpass: 0.35, gain: 0.34, swellRate: 0.05, swellDepth: 0.2 });
+  windBed(out, { lowpass: 0.1, gain: 0.3, swellRate: 0.08, swellDepth: 0.3 });
+  for (let i = 0; i < 900; i++) {
+    noiseBurst(out, {
+      start: Math.random() * (AMBIENCE_SECONDS - 0.05),
+      duration: 0.006 + Math.random() * 0.018,
+      gain: 0.02 + Math.random() * 0.07,
+      lowpass: 0.5 + Math.random() * 0.3,
+      highpass: 0.35,
+    });
+  }
+  for (let i = 0; i < 26; i++) {
+    note(out, {
+      start: Math.random() * (AMBIENCE_SECONDS - 0.2),
+      duration: 0.09,
+      frequency: 1500 + Math.random() * 1600,
+      gain: 0.025,
+      wave: 'sine',
+      env: [0.002, 0.03, 0.1, 0.05],
+    });
+  }
+  return normalise(seamless(out), 0.4);
+}
+
 const AMBIENCE = {
+  amb_rain: ambRain,
   amb_landing: ambLanding,
   amb_bramblewood: ambBramblewood,
   amb_coil: ambCoil,

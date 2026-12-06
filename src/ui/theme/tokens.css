@@ -641,6 +641,36 @@
   white-space: nowrap;
 }
 
+/* The clock: over the minimap, right-aligned with it. */
+.lp-clock {
+  position: absolute;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + 148px + 12px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 11px 3px 3px;
+  border-radius: 999px;
+  pointer-events: none;
+  transition: opacity var(--lp-slow) var(--lp-ease);
+}
+.lp-clock[data-hidden="true"] {
+  opacity: 0;
+}
+.lp-clock-sky {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid var(--lp-ink);
+  display: block;
+}
+.lp-clock-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
 /* Journal chip: top right. */
 .lp-rank {
   position: absolute;

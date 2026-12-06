@@ -199,6 +199,12 @@
           "type": "audio",
           "url": "assets/audio/ambience/amb_spire.{ext}",
           "bytes": 160876
+        },
+        {
+          "id": "amb_rain",
+          "type": "audio",
+          "url": "assets/audio/ambience/amb_rain.{ext}",
+          "bytes": 151803
         }
       ]
     }

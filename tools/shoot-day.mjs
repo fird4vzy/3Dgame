@@ -12,7 +12,8 @@
  * count must not move with the hour (no light is ever added).
  *
  * Usage:  npm run dev
- *         node tools/shoot-day.mjs [outputDir] [hours] [--lit=none|awake|all]
+ *         node tools/shoot-day.mjs [outputDir] [hours] [--lit=none|awake|all] [--quality=low|medium|high]
+ *                                  [--weather=clear|cloudy|rain|mist] [--hud]
  *         hours: comma-separated, e.g. 10.5,17.3,23   (default: a whole day)
  */
 import { chromium } from 'playwright';
@@ -31,7 +32,7 @@ mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-await openGame(page);
+await openGame(page, { quality: flags.quality ?? null, hideUi: !('hud' in flags) });
 
 await page.evaluate((lit) => {
   const s = window.__lumenpost.scene;
@@ -90,7 +91,14 @@ const views = [
 
 const sheet = [];
 for (const hour of hours) {
-  await page.evaluate((hour) => window.__lumenpost.scene.clock.hold(hour), hour);
+  await page.evaluate(
+    ({ hour, weather }) => {
+      const s = window.__lumenpost.scene;
+      s.clock.hold(hour);
+      s.weather.hold(weather);
+    },
+    { hour, weather: flags.weather ?? 'clear' },
+  );
   for (const [name, ...where] of views) {
     await standAt(...where);
     const ms = await frameTime();

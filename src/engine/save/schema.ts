@@ -1,5 +1,5 @@
 /** Bump this whenever the shape of SaveData changes, and add a migration. */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export const SAVE_KEY = 'lumenpost.save';
 
@@ -22,6 +22,8 @@ export interface SettingsData {
    * from the merge in `migrateSave`; the shape of a save is otherwise the same.
    */
   dayNight: boolean;
+  /** Showers, cloud and mist. Off, it is always fair. */
+  weather: boolean;
 }
 
 /** The courier's journal: what she has found, stamped, photographed and won. */
@@ -52,6 +54,11 @@ export interface ProgressData {
   collectedShards: string[];
   currentContract: string | null;
   journal: JournalData;
+  /**
+   * The hour of the day she left the world at, 0–24, or null for a world
+   * that has not been out in yet (it opens in the morning).
+   */
+  hour: number | null;
 }
 
 export interface StatsData {
@@ -83,6 +90,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
   language: 'en',
   alwaysRun: true,
   dayNight: true,
+  weather: true,
 };
 
 export function createDefaultSave(): SaveData {
@@ -95,6 +103,7 @@ export function createDefaultSave(): SaveData {
       collectedShards: [],
       currentContract: null,
       journal: emptyJournal(),
+      hour: null,
     },
     settings: { ...DEFAULT_SETTINGS },
     stats: {

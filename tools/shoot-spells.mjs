@@ -44,7 +44,10 @@ async function open(context) {
     }
   });
   // Late morning, held: the tool takes minutes, and the day would move on under it.
-  await page.evaluate(() => window.__lumenpost.scene.clock.hold(11));
+  await page.evaluate(() => {
+    window.__lumenpost.scene.clock.hold(11);
+    window.__lumenpost.scene.weather.hold('clear');
+  });
   return page;
 }
 

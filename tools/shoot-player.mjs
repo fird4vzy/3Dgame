@@ -37,6 +37,7 @@ const stage = ({ lit, hour }, heading, front, arm) =>
     ({ lit, hour, heading, front, arm }) => {
       const s = window.__lumenpost.scene;
       s.clock.hold(hour);
+      s.weather.hold('clear');
       s.illumination.reset();
       s.illumination.restore(lit);
       const def = s.districts.all.find((d) => d.def.id === 'landing').def;

@@ -112,6 +112,11 @@ export class PostFX {
     this.grade?.setNight(amount);
   }
 
+  /** How overcast the grade makes the picture: duller and softer (see GradeEffect). */
+  setOvercast(amount: number): void {
+    this.grade?.setOvercast(amount);
+  }
+
   setSize(width: number, height: number): void {
     this.composer?.setSize(width, height);
   }

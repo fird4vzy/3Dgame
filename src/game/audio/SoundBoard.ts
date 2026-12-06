@@ -86,7 +86,16 @@ export class SoundBoard {
       this.audio.ambience.addBed(district.id, buffer);
       registered++;
     }
+    // The rain lies over whichever district's bed is up (docs/34).
+    const rain = this.assets.tryGet<AudioBuffer>('amb_rain');
+    if (rain) this.audio.ambience.addLayer('rain', rain);
     if (registered > 0) this.audio.ambience.start();
+  }
+
+  /** How hard it is raining, 0..1: the rain bed follows. Safe to call every frame. */
+  setRain(level: number): void {
+    // The bed is a couple of decibels over the districts' own; it lies on top of them.
+    this.audio.ambience.setLayer('rain', level * 0.7);
   }
 
   private play(id: string, options: Parameters<AudioManager['play']>[1] = {}): void {
