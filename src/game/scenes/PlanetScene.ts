@@ -60,6 +60,7 @@ import { loadInstancedProp, type InstancedPropOptions } from '@engine/render/ins
 import { loadStylisedModel } from '@engine/render/stylise';
 import { createStarfield } from '@game/world/Skydome';
 import { Environment } from '@game/world/Environment';
+import { DayClock, FESTIVAL_HOUR, isFestivalNight, isLanternHour } from '@game/world/DayCycle';
 import { HorizonInstances } from '@engine/render/HorizonInstances';
 import { LightPool } from '@engine/render/LightPool';
 import { GrassField } from '@game/world/GrassField';
@@ -148,6 +149,8 @@ export class PlanetScene implements IScene {
   readonly shards: ShardSystem;
   readonly journal: JournalSystem;
   readonly spells: SpellSystem;
+  /** The hour, and how it turns (docs/33). */
+  readonly clock = new DayClock();
   /** The spells in the world: the thread, the meadows, the light at her feet. */
   spellEffects!: SpellEffects;
   activities!: Activities;
@@ -290,12 +293,16 @@ export class PlanetScene implements IScene {
   }
 
   /**
-   * The festival: fireworks over the mountain, for as long as every district
-   * is lit. A burst every second or two, a long way off and high up.
+   * The festival: fireworks over the mountain every evening once every
+   * district is lit, from the golden hour into the small hours. A burst
+   * every second or two, a long way off and high up.
    */
   private updateFestival(dt: number): void {
     if (this.illuminationFraction < 0.999 || this.menuMode) return;
-    this.festivalLanterns(dt);
+    const height = this.environment.sunHeight;
+    const hour = this.clock.hour;
+    if (isLanternHour(height, hour)) this.festivalLanterns(dt);
+    if (!isFestivalNight(height, hour)) return;
     this.festivalClock -= dt;
     if (this.festivalClock > 0) return;
     this.festivalClock = 0.7 + Math.random() * 1.6;
@@ -379,6 +386,10 @@ export class PlanetScene implements IScene {
     this.bus.on('district:igniting', ({ district }) => {
       this.burstDistrict(district as DistrictId);
     });
+    // The last district lit: the day runs on to the festival's evening.
+    this.bus.on('district:lit', ({ litCount }) => {
+      if (litCount >= this.districts.all.length) this.beginFestivalEvening();
+    });
 
     this.activities = new Activities({
       scene: this.world.scene,
@@ -449,6 +460,24 @@ export class PlanetScene implements IScene {
     this.spells.setDeliveries(progress.completedContracts.length, false);
     this.activities.refresh();
     this.refreshNpcPrompts();
+    // A finished game keeps the festival's evening if the day is held.
+    if (this.illuminationFraction > 0.999) this.clock.setStill(FESTIVAL_HOUR, true);
+  }
+
+  /**
+   * The festival's evening. If it is still day, the hours run on to the
+   * golden hour in a few seconds, the way a film shows a day going by; a held
+   * day (Settings) is held there from now on.
+   */
+  private beginFestivalEvening(): void {
+    this.clock.setStill(FESTIVAL_HOUR);
+    const hour = this.clock.hour;
+    if (this.clock.isTurning && hour >= 5 && hour < FESTIVAL_HOUR - 0.02) this.clock.hurryTo(FESTIVAL_HOUR);
+  }
+
+  /** Let the day turn, or hold it (Settings). `instant` at boot, so a load does not open on a time-lapse. */
+  setDayCycle(turning: boolean, instant = false): void {
+    this.clock.setTurning(turning, instant);
   }
 
   /**
@@ -459,6 +488,7 @@ export class PlanetScene implements IScene {
    * system owns a reset symmetrical with its restore, so this is cheap.
    */
   resetRun(): void {
+    this.clock.reset();
     this.quests.reset();
     this.illumination.reset();
     this.shards.reset();
@@ -684,6 +714,7 @@ export class PlanetScene implements IScene {
     this.syncCharacterAnimation(dt);
     this.activities.update(dt, this.controller.smoothedPosition);
     if (!this.menuMode) {
+      this.clock.update(dt);
       this.spells.tick(dt);
       this.spellEffects.update(dt);
     }
@@ -732,9 +763,11 @@ export class PlanetScene implements IScene {
         illumination: this.illuminationFraction,
         elapsed: this.skyClock,
         menu: this.menuMode,
+        hour: this.clock.hour,
       },
       dt,
     );
+    this.renderer.postFX.setNight(this.menuMode ? 0 : this.environment.night);
     this.cullBelowHorizon();
     this.cullInstancesBelowHorizon(dt);
     if (this.photoMode) this.activities.frame(this.renderer.camera);
@@ -2005,6 +2038,7 @@ export class PlanetScene implements IScene {
       this.renderer.camera,
       runtime.light,
       this.firefliesColour,
+      this.environment.night,
     );
   }
 

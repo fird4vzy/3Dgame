@@ -9,32 +9,17 @@
  *         node tools/shoot-lagoon.mjs [outputDir]
  */
 import { chromium } from 'playwright';
+import { MOODS, openGame, setMood } from './lib/game.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const out = process.argv[2] ?? 'shots-lagoon';
 mkdirSync(out, { recursive: true });
-const PORT = process.env.LUMENPOST_PORT ?? '5173';
 
 const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'load' });
-await page.waitForFunction(() => window.__lumenpost?.scene, null, { timeout: 90000 });
-for (const label of ['Begin', 'Continue']) {
-  const button = page.getByRole('button', { name: label, exact: true });
-  if ((await button.count()) > 0) {
-    await button.first().click();
-    break;
-  }
-}
-await page.waitForFunction(() => !window.__lumenpost.scene.isMenuMode, null, { timeout: 20000 });
-await page.addStyleTag({ content: '#ui { display: none !important; }' });
-await page.evaluate(() => {
-  for (const el of document.querySelectorAll('div')) {
-    if (el.style.position === 'fixed' && el.style.font.includes('monospace')) el.style.display = 'none';
-  }
-});
+await openGame(page);
 
 /** Walk back from the gate toward the district until the ground is dry, then face the gate. */
 const found = await page.evaluate(() => {
@@ -74,17 +59,8 @@ if (!found) {
   process.exit(1);
 }
 
-const moods = {
-  dormant: [],
-  awake: ['landing', 'bramblewood', 'coil', 'tidebreak'],
-  golden: ['landing', 'bramblewood', 'coil', 'tidebreak', 'spire'],
-};
-for (const [mood, lit] of Object.entries(moods)) {
-  await page.evaluate((lit) => {
-    const s = window.__lumenpost.scene;
-    s.illumination.reset();
-    s.illumination.restore(lit);
-  }, lit);
+for (const [mood, setting] of Object.entries(MOODS)) {
+  await setMood(page, setting);
   await page.waitForTimeout(1800);
   await page.screenshot({ path: join(out, `lagoon-${mood}.png`) });
   console.log('shot', mood);

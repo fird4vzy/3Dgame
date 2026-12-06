@@ -61,8 +61,9 @@ data is authored in.
   motes, footstep puffs, landing dust
 - **The look** ([`docs/24`](docs/24-cinematic-look.md)): physically based
   materials lit by the sky as an environment map; height mist, aerial haze and
-  sun-glow scattering in every material; three lighting moods (overcast →
-  afternoon → golden hour) blended by progress; ~190k instanced grass clumps
+  sun-glow scattering in every material; the day's moods (the pale dormant
+  morning or the awake afternoon, chosen by progress, then golden hour, blue
+  hour and night, chosen by the hour); ~190k instanced grass clumps
   with wind; procedural cherry, maple and cedar crowns; mirror-reflecting
   water; MSAA, bloom, AgX and a film grade
 - Authored Japanese village (Meshy image-to-3D); collision with every house,
@@ -83,12 +84,19 @@ data is authored in.
   a timed round of lanterns, small talk with every resident — all data in
   [`src/data/activities.ts`](src/data/activities.ts) — and a standing that
   earns two things that change how the game plays
-- **The festival**: the last delivery starts fireworks over the mountain
+- **Day and night** ([`docs/33`](docs/33-day-and-night.md)): a day of about
+  sixteen minutes, with a long golden evening and a night of about five:
+  the sun crosses the sky and sets beside the mountain, the moon rises over
+  it, stars come out behind the clouds, and the lit districts are islands of
+  lamplight in a blue night. Settings can hold it at day
+- **The festival**: the last delivery runs the day on to the golden hour, and
+  every evening after that there are fireworks over the mountain and the
+  residents let sky lanterns go
 - **Five spells** ([`docs/32`](docs/32-small-magic.md)), learned along the
   round: a thread of light to whoever is waiting, a feather-light jump onto
   the roofs, a meadow that opens round her feet and stays, fireflies that
   find what is lost, and sky lanterns for the festival
-- 299 unit tests, two browser suites including a scripted playthrough
+- 318 unit tests, two browser suites including a scripted playthrough
 
 Payload today: 0.3 MB gzipped JS, 6.6 MB of models, 16.5 MB for the VRM plus
 0.5 MB of captured clips, 2.2 MB of audio. Grass, trees, leaf textures, sky
@@ -103,10 +111,11 @@ Phase 5 in [`docs/13-roadmap.md`](docs/13-roadmap.md).
 Lighting is judged in pictures, not numbers (dev server running):
 
 ```bash
-node tools/shoot-moods.mjs out/     # 6 views × 3 moods, with frame times
+node tools/shoot-moods.mjs out/     # 6 views × 4 moods (dormant, awake, golden, night), with frame times
+node tools/shoot-day.mjs out/       # the same three views across a whole day, on one sheet
 node tools/shoot-lagoon.mjs out/    # the water and its reflections
 node tools/shoot-world.mjs out/     # the original fixed viewpoints
-node tools/shoot-player.mjs out/    # the courier in the game: back, front, three moods, walk, run, lantern
+node tools/shoot-player.mjs out/    # the courier in the game: back, front, four moods, walk, run, lantern
 node tools/shoot-motion.mjs out/m   # her clips as a contact sheet, with foot slide measured
 node tools/shoot-spells.mjs out/    # every spell cast and photographed, the jump measured, the bar on a phone
 ```

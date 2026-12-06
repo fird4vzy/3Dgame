@@ -46,6 +46,7 @@
   "pause.stats": "{rank} · {time} · {delivered}/{deliveries} delivered · journal {journal}/{journalTotal} · {shards}/{shardTotal} shards",
   "settings.display": "Display",
   "settings.alwaysRun": "Run by default (Shift walks)",
+  "settings.dayNight": "Day and night",
   "settings.quality": "Graphics quality",
   "settings.quality.auto": "Automatic",
   "settings.quality.low": "Low",

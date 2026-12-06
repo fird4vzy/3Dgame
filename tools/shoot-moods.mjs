@@ -1,11 +1,12 @@
 /**
  * Shoot the same viewpoints under each lighting mood.
  *
- * The look of this game is three moods blended by progress — the dormant
- * planet, the awakened afternoon, and the golden hour the last delivery buys
- * — and a change that flatters one of them routinely ruins another. So every
- * lighting change gets judged against all three, from the same spots, both
- * into the sun (where the haze glows) and away from it (where it does not).
+ * The look of this game is moods blended by progress and by the hour — the
+ * dormant planet, the awakened afternoon, the golden hour of the festival, and
+ * the night (docs/33) — and a change that flatters one of them routinely
+ * ruins another. So every lighting change gets judged against all four, from
+ * the same spots. For views relative to the sun and the mountain across a
+ * whole day, see shoot-day.
  *
  * Prints the average frame time at each shot, measured after the view has
  * settled, so a change that costs frames shows up next to the one that looks
@@ -13,47 +14,21 @@
  *
  * Usage:  npm run dev
  *         node tools/shoot-moods.mjs [outputDir] [mood,mood,...]
- *         moods: dormant, awake, golden  (default: all three)
+ *         moods: dormant, awake, golden, night  (default: all four)
  */
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { MOODS, openGame, setMood } from './lib/game.mjs';
 
 const out = process.argv[2] ?? 'shots-moods';
 const only = process.argv[3]?.split(',');
 mkdirSync(out, { recursive: true });
-const PORT = process.env.LUMENPOST_PORT ?? '5173';
 
 const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'load' });
-await page.waitForFunction(() => window.__lumenpost?.scene, null, { timeout: 90000 });
-
-for (const label of ['Begin', 'Continue']) {
-  const button = page.getByRole('button', { name: label, exact: true });
-  if ((await button.count()) > 0) {
-    await button.first().click();
-    break;
-  }
-}
-await page.waitForFunction(() => !window.__lumenpost.scene.isMenuMode, null, { timeout: 20000 });
-// Hide the HUD and the dev-build debug panel: these shots are about the world.
-await page.addStyleTag({ content: '#ui { display: none !important; }' });
-await page.evaluate(() => {
-  for (const el of document.querySelectorAll('div')) {
-    if (el.style.position === 'fixed' && el.style.font.includes('monospace')) el.style.display = 'none';
-  }
-});
-
-/** Light a set of districts instantly, darkening the rest. */
-async function setMood(lit) {
-  await page.evaluate((lit) => {
-    const s = window.__lumenpost.scene;
-    s.illumination.reset();
-    s.illumination.restore(lit);
-  }, lit);
-}
+await openGame(page);
 
 /** Stand at a district (or offset from it) facing a heading in its local frame. */
 async function standAt(districtId, latOffset, lonOffset, yawDeg, pitchDeg) {
@@ -99,7 +74,8 @@ async function frameTime() {
   );
 }
 
-// The sun sits 20° clockwise of local north; yaw -20 looks straight into it.
+// Fixed compass headings, comparable between runs. They were into the sun and
+// away from it while the sun stood still; it moves with the hour now.
 const INTO_SUN = -20;
 const AWAY = 160;
 
@@ -112,15 +88,9 @@ const views = [
   ['coil', 'coil', 0, 0, 30, 10],
 ];
 
-const moods = {
-  dormant: [],
-  awake: ['landing', 'bramblewood', 'coil', 'tidebreak'],
-  golden: ['landing', 'bramblewood', 'coil', 'tidebreak', 'spire'],
-};
-
-for (const [mood, lit] of Object.entries(moods)) {
+for (const [mood, setting] of Object.entries(MOODS)) {
   if (only && !only.includes(mood)) continue;
-  await setMood(lit);
+  await setMood(page, setting);
   for (const [name, ...args] of views) {
     await standAt(...args);
     const ms = await frameTime();

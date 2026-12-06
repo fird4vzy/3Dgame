@@ -16,6 +16,12 @@ export interface SettingsData {
   language: string;
   /** On a keyboard: run by default, Shift to walk. */
   alwaysRun: boolean;
+  /**
+   * The day turns to night and back. Off, it stays day (and, once every
+   * district is lit, the festival's evening). Older saves get the default
+   * from the merge in `migrateSave`; the shape of a save is otherwise the same.
+   */
+  dayNight: boolean;
 }
 
 /** The courier's journal: what she has found, stamped, photographed and won. */
@@ -76,6 +82,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
   uiScale: 1,
   language: 'en',
   alwaysRun: true,
+  dayNight: true,
 };
 
 export function createDefaultSave(): SaveData {

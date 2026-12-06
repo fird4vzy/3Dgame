@@ -24,13 +24,14 @@ Write shots to the scratchpad directory, not the repo (only `playthrough.png` is
 
 | Question | Command |
 |---|---|
-| Any lighting / sky / atmosphere / material change | `node tools/shoot-moods.mjs <outDir> [dormant,awake,golden]` — 6 views × 3 moods, into and away from the sun, prints ms per frame. Judge against **all three moods**: a tweak that flatters one ruins another |
-| Water, reflections | `node tools/shoot-lagoon.mjs <outDir>` — Tidebreak lagoon through the sea torii, 3 moods |
-| Is the player still readable? (after tone mapping / grade / ambient changes) | `node tools/probe-character-light.mjs [port]` — skirt/back colour in 3 moods. The VRM is MToon and ignores the sky light; awake skirt should stay bluish (~18,23,30), never ~19,19,21 (black cut-out) |
+| Any lighting / sky / atmosphere / material change | `node tools/shoot-moods.mjs <outDir> [dormant,awake,golden,night]` — 6 fixed views × 4 moods, prints ms per frame. Judge against **all four moods**: a tweak that flatters one ruins another. Moods are lit districts + an hour (`tools/lib/game.mjs`) |
+| Across the day (sun, moon, stars, dusk, the night grade) | `node tools/shoot-day.mjs <outDir> [hours] [--lit=none\|awake\|all]` — toward the mountain, away, down a lit street, at each hour, all on `day-sheet.png`; prints ms, shader programs (must not move with the hour), sun elevation |
+| Water, reflections | `node tools/shoot-lagoon.mjs <outDir>` — Tidebreak lagoon through the sea torii, 4 moods |
+| Is the player still readable? (after tone mapping / grade / ambient changes) | `node tools/probe-character-light.mjs [port]` — skirt (now the mocha trousers) / back colour in 4 moods. The VRM is MToon and ignores the sky light. Last known (docs/33): awake 103,61,11 / 26,16,16; night 37,20,25 / 13,13,19 — darker than day, never ~0 |
 | How does the world look? (districts, menu) | `node tools/shoot-world.mjs <outDir>` — menu shot + fixed viewpoints, comparable between runs |
 | Does a new/changed .glb look right, right scale? | `node tools/shoot-model.mjs <name> <heightM> <out.png>` — 4 views + 1.65 m human post + tri/material/texture report |
 | Do buildings sit on the ground? | `node tools/probe-grounding.mjs` — worst gap / burial per footprint in metres. Last known good: worst wall gap 0.16 m on the Landing |
-| The courier in the game | `node tools/shoot-player.mjs <outDir>` — from behind and in front in all 3 moods, walking, running, carrying the lantern (standing and side-on), and `player-fuji-<mood>.png`: the village looking toward Mount Fuji. Judge whether the top still reads as cloth against her skin from behind under golden light |
+| The courier in the game | `node tools/shoot-player.mjs <outDir>` — from behind and in front in all 4 moods, walking, running, carrying the lantern (standing and side-on), and `player-fuji-<mood>.png`: the village looking toward Mount Fuji. Judge whether the top still reads as cloth against her skin from behind under golden light |
 | Her motion, cloth, face | `node tools/shoot-motion.mjs <outDir>/m` — contact sheet (stand ×2, walk, run, jump on the real arc, celebrate), planted-foot ratio per gait (must be ~1.00), close-ups front/back/face. In `tools/motion-preview.html`, `__pick(x, y)` names the mesh, material and UV under a pixel |
 | Procedural rig (fallback) | `npm run shoot:character` (turnaround + head crop) |
 | Gait / hands / icons | `tools/gait-preview.html`, `tools/hand-preview.html`, `tools/icon-preview.html` via the dev server; `node tools/shoot-gait.mjs` (these drive the *generated* gait, which only runs when captured clips are missing) |
@@ -46,6 +47,8 @@ Write shots to the scratchpad directory, not the repo (only `playthrough.png` is
 - Frame rate is only comparable on mains power — on battery this laptop throttles the GPU to about half. Playwright's Chrome on this machine draws on the real GPU (Intel integrated), so fps from these tools is meaningful — read `window.__lumenpost.loop.fps` and `scene.renderer.renderer.info.programs.length`. A program count that climbs while walking means the light count is changing (every material recompiles; second-long frames): lamps share `engine/render/LightPool`, so never add or remove a light at runtime. Static instanced props are culled per instance at the horizon (`engine/render/HorizonInstances`, opted in with `userData.horizonCull`); never write instance matrices on a mesh that carries that flag.
 - Anything dark hidden in the VRM's textures shows up once the cloth is light. Before blaming a texture, `__pick` the pixel: the black teeth under her top were MToon cut-outs never being applied (docs/27).
 - shoot-moods hides the HUD; with the HUD visible frames cost ~1.3 ms more.
+- The day turns (docs/33): a tool that takes minutes sees the light move under it. Stop it with `scene.clock.hold(hour)` (the shared moods do). Begin opens an intro that **pauses the world**; with the HUD hidden nobody dismisses it and every shot is the menu's frozen frame (stars pasted on a day sky) — open the game with `openGame` from `tools/lib/game.mjs`.
+- Night is painted in the grade (`GradeEffect`, `night`), not just lit: what the moon lights goes blue, lamplight (bright, or red and not dim) and blue things keep their colour. The low tier has no post, so its nights stay green.
 - The project lives in OneDrive: if files fail to read with `UNKNOWN: unknown error, read` / "cloud file provider is not running", OneDrive is not running and files are cloud-only placeholders. Ask the user before starting it.
 
 ## Then

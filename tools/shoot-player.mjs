@@ -10,10 +10,10 @@
  *         node tools/shoot-player.mjs <outDir>
  */
 import { chromium } from 'playwright';
+import { MOODS, openGame } from './lib/game.mjs';
 import { mkdirSync } from 'node:fs';
 
 const out = process.argv[2] ?? 'out';
-const PORT = process.env.LUMENPOST_PORT ?? '5173';
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] }).catch(() =>
@@ -23,33 +23,20 @@ const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && !/favicon|404/.test(m.text()) && errors.push(m.text()));
-await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'load' });
-await page.waitForFunction(() => window.__lumenpost?.scene?.playerCharacter, null, { timeout: 120000 });
-for (const label of ['Begin', 'Continue']) {
-  const button = page.getByRole('button', { name: label, exact: true });
-  if ((await button.count()) > 0) {
-    await button.first().click();
-    break;
-  }
-}
-await page.waitForFunction(() => !window.__lumenpost.scene.isMenuMode, null, { timeout: 20000 });
-await page.addStyleTag({ content: '#ui { display: none !important; }' });
+await openGame(page);
 console.log('character:', await page.evaluate(() => window.__lumenpost.scene.playerCharacter.definition.id));
 
-const moods = {
-  dormant: [],
-  awake: ['landing', 'bramblewood', 'coil', 'tidebreak'],
-  golden: ['landing', 'bramblewood', 'coil', 'tidebreak', 'spire'],
-};
+const moods = MOODS;
 
 /**
  * Stand her at the Landing facing `heading` degrees from local north (or toward
  * the mountain, for `'fuji'`); camera behind or in front.
  */
-const stage = (lit, heading, front, arm) =>
+const stage = ({ lit, hour }, heading, front, arm) =>
   page.evaluate(
-    ({ lit, heading, front, arm }) => {
+    ({ lit, hour, heading, front, arm }) => {
       const s = window.__lumenpost.scene;
+      s.clock.hold(hour);
       s.illumination.reset();
       s.illumination.restore(lit);
       const def = s.districts.all.find((d) => d.def.id === 'landing').def;
@@ -73,23 +60,23 @@ const stage = (lit, heading, front, arm) =>
       s.rig.reset(pos, front ? forward.clone().negate() : forward);
       s.rig.pitch = (6 * Math.PI) / 180;
     },
-    { lit, heading, front, arm },
+    { lit, hour, heading, front, arm },
   );
 
-for (const [mood, lit] of Object.entries(moods)) {
+for (const [mood, setting] of Object.entries(moods)) {
   for (const [view, front, arm] of [
     ['back', false, 4.2],
     ['front', true, 2.6],
   ]) {
-    await stage(lit, 160, front, arm);
+    await stage(setting, 160, front, arm);
     await page.waitForTimeout(1800);
     await page.screenshot({ path: `${out}/player-${mood}-${view}.png` });
   }
 }
 
 // The village looking toward Fuji, in every mood.
-for (const [mood, lit] of Object.entries(moods)) {
-  await stage(lit, 'fuji', false, 4.6);
+for (const [mood, setting] of Object.entries(moods)) {
+  await stage(setting, 'fuji', false, 4.6);
   await page.evaluate(() => (window.__lumenpost.scene.rig.pitch = (2 * Math.PI) / 180));
   await page.waitForTimeout(1800);
   await page.screenshot({ path: `${out}/player-fuji-${mood}.png` });

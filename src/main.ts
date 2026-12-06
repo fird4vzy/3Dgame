@@ -168,17 +168,21 @@ async function bootstrap(): Promise<void> {
   const dialogueOverlay = new DialogueOverlay(ui.hud, bus);
   hud.setJournal(scene.journal.points, scene.journal.total, scene.journal.rank.title);
 
-  // Settings that change how the game is played, applied live.
+  // Settings that change how the game is played, applied live. The first
+  // time is the load: a held day is simply set, not hurried to.
+  let first = true;
   const applyPlaySettings = (): void => {
     const s = settings.get();
     const reduce = settings.prefersReducedMotion;
     input.setAlwaysRun(s.alwaysRun);
+    scene.setDayCycle(s.dayNight, first);
     scene.rig.setLookOptions({ sensitivity: s.cameraSensitivity, invertY: s.invertY, reduceMotion: reduce });
     ui.setReduceMotion(reduce);
     dialogueOverlay.setInstant(reduce);
   };
   applyPlaySettings();
-  for (const key of ['alwaysRun', 'cameraSensitivity', 'invertY', 'reduceMotion'] as const) {
+  first = false;
+  for (const key of ['alwaysRun', 'cameraSensitivity', 'invertY', 'reduceMotion', 'dayNight'] as const) {
     settings.observe(key, applyPlaySettings);
   }
 

@@ -7,38 +7,27 @@
  * silhouette. This stands her at a fixed spot facing away from the sun, with
  * the camera behind her (the view the player has most of the time), projects
  * a point on her skirt and a point on her back to the screen, and reports the
- * average colour around each, in every mood.
+ * average colour around each, in every mood — and at night, where she is lit
+ * by the moon and the sky and nothing else.
  *
  * Usage:  npm run dev
  *         node tools/probe-character-light.mjs [port]
  */
 import { chromium } from 'playwright';
 import sharp from 'sharp';
+import { MOODS, openGame } from './lib/game.mjs';
 
 const PORT = process.argv[2] ?? process.env.LUMENPOST_PORT ?? '5173';
 const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
-await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'load' });
-await page.waitForFunction(() => window.__lumenpost?.scene?.playerCharacter, null, { timeout: 90000 });
-for (const label of ['Begin', 'Continue']) {
-  const button = page.getByRole('button', { name: label, exact: true });
-  if ((await button.count()) > 0) {
-    await button.first().click();
-    break;
-  }
-}
-await page.waitForFunction(() => !window.__lumenpost.scene.isMenuMode, null, { timeout: 20000 });
-await page.addStyleTag({ content: '#ui { display: none !important; }' });
+await openGame(page, { port: PORT });
 
-const moods = {
-  dormant: [],
-  awake: ['landing', 'bramblewood', 'coil', 'tidebreak'],
-  golden: ['landing', 'bramblewood', 'coil', 'tidebreak', 'spire'],
-};
+const moods = MOODS;
 
-for (const [mood, lit] of Object.entries(moods)) {
-  await page.evaluate((lit) => {
+for (const [mood, { lit, hour }] of Object.entries(moods)) {
+  await page.evaluate(({ lit, hour }) => {
     const s = window.__lumenpost.scene;
+    s.clock.hold(hour);
     s.illumination.reset();
     s.illumination.restore(lit);
     // The Landing's centre, facing 160° from local north: the sun behind the camera.
@@ -56,7 +45,7 @@ for (const [mood, lit] of Object.entries(moods)) {
     s.player.object3D.lookAt(pos.clone().add(forward));
     s.rig.reset(pos, forward);
     s.rig.pitch = (8 * Math.PI) / 180;
-  }, lit);
+  }, { lit, hour });
   await page.waitForTimeout(2000);
 
   const points = await page.evaluate(() => {

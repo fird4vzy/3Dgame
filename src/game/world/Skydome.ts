@@ -16,12 +16,25 @@ export interface SkyState {
    */
   tanA: THREE.Vector3;
   tanB: THREE.Vector3;
-  /** Unit vector toward the sun. */
+  /** Unit vector toward the sun. Below the horizon at night. */
   sunDir: THREE.Vector3;
+  /** Unit vector toward the moon. */
+  moonDir: THREE.Vector3;
+  /**
+   * Where the clouds and the mountain are lit from: the sun by day, the moon
+   * by night. `lightStrength` is how much that side shows — nothing at the
+   * blue-hour handover, so the change of light turns nothing over.
+   */
+  lightDir: THREE.Vector3;
+  lightStrength: number;
   /** Unit vector along the ground toward the mountain. */
   fujiDir: THREE.Vector3;
-  /** Linear, HDR. Shared with the atmosphere so the two glows match. */
+  /** Linear, HDR. Shared with the atmosphere so the two glows match. Black at night. */
   sunColour: THREE.Color;
+  /** The moon's disk and glow, linear; black while the sun is up. */
+  moonColour: THREE.Color;
+  /** 0 by day, 1 once it is dark enough for stars. */
+  night: number;
   /** Strength of the forward-scattering glow around the sun. */
   glow: number;
   zenith: THREE.Color;
@@ -90,9 +103,14 @@ export class Skydome {
         uTanA: { value: new THREE.Vector3(1, 0, 0) },
         uTanB: { value: new THREE.Vector3(0, 0, 1) },
         uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+        uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
+        uLightDir: { value: new THREE.Vector3(0, 1, 0) },
+        uLightStrength: { value: 1 },
         uFujiDir: { value: new THREE.Vector3(1, 0, 0) },
         uFujiRight: { value: new THREE.Vector3(0, 0, 1) },
         uSunColour: { value: new THREE.Color(1, 1, 1) },
+        uMoonColour: { value: new THREE.Color(0, 0, 0) },
+        uNight: { value: 0 },
         uGlow: { value: 0.6 },
         uZenith: { value: new THREE.Color('#2a6bc6') },
         uMid: { value: new THREE.Color('#5ea6e8') },
@@ -126,9 +144,14 @@ export class Skydome {
         uniform vec3 uTanA;
         uniform vec3 uTanB;
         uniform vec3 uSunDir;
+        uniform vec3 uMoonDir;
+        uniform vec3 uLightDir;
+        uniform float uLightStrength;
         uniform vec3 uFujiDir;
         uniform vec3 uFujiRight;
         uniform vec3 uSunColour;
+        uniform vec3 uMoonColour;
+        uniform float uNight;
         uniform float uGlow;
         uniform vec3 uZenith;
         uniform vec3 uMid;
@@ -197,6 +220,43 @@ export class Skydome {
           return fbm3(p * 0.8) * 0.74 + billow3(p * 2.7) * 0.36;
         }
 
+        // Stars. A grid over a cube round the sky, in the sky's own frame so
+        // they keep their places as she walks; at most one star a cell, a few
+        // bright among many faint. Sized in pixels, never under about one, so
+        // a star is a point at any resolution and does not crawl.
+        vec3 starField(vec3 d) {
+          vec3 a = abs(d);
+          vec2 uv;
+          float face;
+          if (a.x >= a.y && a.x >= a.z) { uv = d.zy / a.x; face = d.x > 0.0 ? 1.0 : 2.0; }
+          else if (a.y >= a.z) { uv = d.xz / a.y; face = d.y > 0.0 ? 3.0 : 4.0; }
+          else { uv = d.xy / a.z; face = d.z > 0.0 ? 5.0 : 6.0; }
+          vec2 grid = uv * 64.0;
+          vec2 cell = floor(grid);
+          vec2 seed = cell + face * 131.0;
+          float pick = hash(seed);
+          if (pick < 0.86) return vec3(0.0);
+          vec2 at = vec2(hash(seed + 17.3), hash(seed + 41.9)) * 0.7 + 0.15;
+          float px = clamp(max(fwidth(grid.x), fwidth(grid.y)), 0.02, 0.5);
+          float far = length(fract(grid) - at) / px;
+          float bright = pow((pick - 0.86) / 0.14, 2.6);
+          float size = 0.6 + bright * 1.1;
+          float twinkle = 0.78 + 0.22 * sin(uTime * (1.1 + pick * 2.7) + pick * 97.0);
+          vec3 tint = mix(vec3(0.78, 0.86, 1.0), vec3(1.0, 0.9, 0.76), step(0.6, hash(seed + 5.5)));
+          return tint * smoothstep(size, size * 0.2, far) * (0.35 + bright * 2.2) * twinkle;
+        }
+
+        // A band of faint light right round the sky, as a painter puts the
+        // Milky Way in: a soft, broken ribbon, never a photograph of one.
+        float milkyWay(vec3 d) {
+          vec3 pole = normalize(vec3(0.42, 0.55, -0.72));
+          float off = dot(d, pole);
+          float band = exp(-off * off / 0.026);
+          if (band < 0.02) return 0.0;
+          float cloud = fbm3(d.xy * 5.0 + d.z * 3.1) * 0.7 + fbm3(d.zx * 11.0 - d.y * 4.3) * 0.3;
+          return band * smoothstep(0.25, 0.85, cloud);
+        }
+
         void main() {
           vec3 dir = normalize(vViewRay);
           float h = dot(dir, uUp);
@@ -204,7 +264,9 @@ export class Skydome {
           float t = max(h, 0.0);
           vec2 flat2 = vec2(dot(dir, uTanA), dot(dir, uTanB));
           vec2 around = normalize(flat2 + 1e-5);
-          vec2 toSun = normalize(vec2(dot(uSunDir, uTanA), dot(uSunDir, uTanB)) + 1e-4);
+          float moon = max(dot(dir, uMoonDir), 0.0);
+          // The side the clouds are lit from: the sun's by day, the moon's by night.
+          vec2 toLight = normalize(vec2(dot(uLightDir, uTanA), dot(uLightDir, uTanB)) + 1e-4);
 
           // Horizon to zenith, with the change sitting low in the frame.
           vec3 sky = mix(uHorizon, uMid, smoothstep(0.0, 0.34, pow(t, 0.78)));
@@ -231,10 +293,10 @@ export class Skydome {
               float within = clamp(h / max(top, 0.02), 0.0, 1.0);
               // Lit from above and from the sun's side; flat-toned, with one
               // crisp step between light and shade.
-              float side = dot(around, toSun) * 0.16;
+              float side = dot(around, toLight) * 0.16 * uLightStrength;
               float lit = smoothstep(0.40, 0.46, within + (lumps - 0.42) * 0.9 + side);
               vec3 tower = mix(uCloudShade, uCloudLit, lit);
-              tower += uSunColour * pow(sun, 6.0) * 0.10;
+              tower += uSunColour * pow(sun, 6.0) * 0.10 + uMoonColour * pow(moon, 6.0) * 0.08;
               // The foot of every tower stands in the horizon's haze.
               tower = mix(tower, uHaze, smoothstep(0.10, -0.03, h) * 0.75);
               sky = mix(sky, tower, density);
@@ -253,13 +315,13 @@ export class Skydome {
             float d0 = cloudField(p);
             float density = smoothstep(threshold, threshold + 0.022, d0);
             if (density > 0.001) {
-              float d1 = cloudField(p + toSun * 0.13);
-              float lit = smoothstep(-0.015, 0.03, d0 - d1);
+              float d1 = cloudField(p + toLight * 0.13);
+              float lit = mix(0.5, smoothstep(-0.015, 0.03, d0 - d1), uLightStrength);
               float thick = smoothstep(threshold + 0.10, threshold + 0.30, d0);
               vec3 cloud = mix(uCloudShade, uCloudLit, max(lit, 1.0 - thick * 0.9));
               cloud = mix(cloud, uCloudShade, thick * (1.0 - lit) * 0.9);
-              // Silver lining: thin cloud near the sun is lit through.
-              cloud += uSunColour * pow(sun, 5.0) * (1.0 - thick) * 0.22;
+              // Silver lining: thin cloud near the sun, or the moon, is lit through.
+              cloud += (uSunColour * pow(sun, 5.0) * 0.22 + uMoonColour * pow(moon, 5.0) * 0.3) * (1.0 - thick);
               float reach = smoothstep(0.08, 0.22, h);
               density *= reach;
               sky = mix(sky, cloud, density);
@@ -277,6 +339,30 @@ export class Skydome {
           // sparkle.
           float disk = smoothstep(0.99962, 0.99988, sun);
           sky += uSunColour * disk * mix(30.0, 2.0, uEnvMode) * (1.0 - covered);
+
+          // Night: the stars, a faint band of them, and the moon. Behind the
+          // clouds and the far country, both of which are painted over them.
+          if (uNight > 0.004 && uEnvMode < 0.5) {
+            vec3 sd = vec3(dot(dir, uTanA), dot(dir, uUp), dot(dir, uTanB));
+            float clearSky = (1.0 - covered) * smoothstep(-0.02, 0.18, h);
+            sky += (starField(sd) + vec3(0.42, 0.5, 0.78) * milkyWay(sd) * 0.07) * uNight * clearSky;
+          }
+          if (uMoonColour.b > 0.001) {
+            // A soft glow round it, as the haze has round the sun...
+            sky += uMoonColour * (pow(moon, 40.0) * 0.08 + pow(moon, 900.0) * 0.22) * veil;
+            // ...and the disk, a little larger than life, with its seas.
+            float moonDisk = smoothstep(0.99935, 0.99948, moon);
+            if (moonDisk > 0.0) {
+              vec3 mx = normalize(cross(uMoonDir, uUp));
+              vec3 my = cross(mx, uMoonDir);
+              vec2 face = vec2(dot(dir, mx), dot(dir, my)) / 0.035;
+              float seas = fbm3(face * 1.6 + 3.0);
+              float bright = mix(1.0, 0.72, smoothstep(0.48, 0.62, seas));
+              // Bright enough to bloom a little, not so bright its seas wash out.
+              vec3 lunar = uMoonColour * bright * mix(1.35, 0.6, uEnvMode);
+              sky = mix(sky, lunar, moonDisk * (1.0 - covered * 0.85));
+            }
+          }
 
           if (uEnvMode > 0.5) {
             // The capture lights the scene: below the horizon is the ground
@@ -310,10 +396,15 @@ export class Skydome {
     vector('uTanA').copy(state.tanA);
     vector('uTanB').copy(state.tanB);
     vector('uSunDir').copy(state.sunDir);
+    vector('uMoonDir').copy(state.moonDir);
+    vector('uLightDir').copy(state.lightDir);
+    u.uLightStrength!.value = state.lightStrength;
     vector('uFujiDir').copy(state.fujiDir);
     // Screen-right of the mountain as you face it.
     vector('uFujiRight').crossVectors(state.fujiDir, state.up).normalize();
     colour('uSunColour').copy(state.sunColour);
+    colour('uMoonColour').copy(state.moonColour);
+    u.uNight!.value = state.night;
     u.uGlow!.value = state.glow;
     colour('uZenith').copy(state.zenith);
     colour('uMid').copy(state.mid);

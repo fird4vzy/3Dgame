@@ -40,6 +40,7 @@ export class PostFX {
   private renderPass: RenderPass | null = null;
   private bloom: BloomEffect | null = null;
   private ink: InkEffect | null = null;
+  private grade: GradeEffect | null = null;
   private enabled: boolean;
 
   constructor(
@@ -80,6 +81,7 @@ export class PostFX {
     const toneMapping = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
 
     const grade = new GradeEffect({ contrast: 1.06, saturation: 1.12 });
+    this.grade = grade;
     const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.32 });
     // The line is a pixel wide at any size, so on the sharper tier it is
     // drawn a little wider to keep its weight.
@@ -105,6 +107,11 @@ export class PostFX {
     if (this.bloom) this.bloom.intensity = intensity;
   }
 
+  /** How far the grade paints the picture as night (see GradeEffect). */
+  setNight(amount: number): void {
+    this.grade?.setNight(amount);
+  }
+
   setSize(width: number, height: number): void {
     this.composer?.setSize(width, height);
   }
@@ -128,5 +135,6 @@ export class PostFX {
     this.renderPass = null;
     this.bloom = null;
     this.ink = null;
+    this.grade = null;
   }
 }

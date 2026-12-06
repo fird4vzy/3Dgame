@@ -94,7 +94,8 @@ export const FAR_COUNTRY_GLSL = /* glsl */ `
     vec3 colour = behind;
     vec2 around = normalize(vec2(dot(dir, uTanA), dot(dir, uTanB)) + 1e-5);
     float aa = fwidth(h) * 1.2 + 1e-4;
-    float sunSide = dot(uSunDir, uFujiRight);
+    // Lit from the sun's side by day and the moon's by night (see Skydome).
+    float sunSide = dot(uLightDir, uFujiRight);
 
     // ── the mountain ────────────────────────────────────────────────────
     float front = dot(dir, uFujiDir);
@@ -126,10 +127,11 @@ export const FAR_COUNTRY_GLSL = /* glsl */ `
         // and the flank it does not, with a ragged edge between them.
         float turn = -u / ${FUJI_HALF_WIDTH.toFixed(4)} * sign(sunSide + 1e-4);
         float lit = smoothstep(-0.03, 0.03, turn + 0.06 + (noise(vec2(u * 19.0, r * 5.0)) - 0.5) * 0.2);
-        lit = mix(0.5, lit, clamp(abs(sunSide) * 2.2, 0.0, 1.0));
+        lit = mix(0.5, lit, clamp(abs(sunSide) * 2.2, 0.0, 1.0) * uLightStrength);
 
-        vec3 rock = mix(uFujiRock * 0.72, uFujiRock * 1.12 + uSunColour * 0.035, lit);
-        vec3 cap = mix(uFujiSnow * vec3(0.66, 0.74, 0.93), uFujiSnow + uSunColour * 0.05, lit);
+        vec3 shine = uSunColour + uMoonColour * 0.5;
+        vec3 rock = mix(uFujiRock * 0.72, uFujiRock * 1.12 + shine * 0.035, lit);
+        vec3 cap = mix(uFujiSnow * vec3(0.66, 0.74, 0.93), uFujiSnow + shine * 0.05, lit);
         vec3 body = mix(rock, cap, snow);
 
         // The foot is lost in the air; the summit stands clear of it.

@@ -15,7 +15,7 @@ names, look and rules are this game's.
 | 2 | ▲ | **Featherstep** 羽 | For 9 s she is light: a held jump rises 3.9 m instead of 1.2 m, she falls no faster than 3.2 m/s and steers more in the air. Feathers drift off her as she goes. | after the first delivery |
 | 3 | ▶ | **Meadow Wake** 花 | Flowers open round her feet in a wave, about five hundred in clumps across six metres, in the next colours along each time. They stay. | after the second delivery |
 | 4 | ▼ | **Firefly Call** 蛍 | Nine fireflies for each of the five nearest lost things within 40 m (shards, keepsakes, stamps not yet taken) fly out of the lantern and wait over them, blinking, for 22 s, or until the thing is found. With nothing lost nearby it does not go off. | after the third delivery |
-| 5 | RB | **Sky Lantern** 灯 | A paper lantern let go from her hands. It drifts off toward the mountain, rising, and goes over the horizon half a minute later. At the festival the residents let theirs go too. | with the last delivery |
+| 5 | RB | **Sky Lantern** 灯 | A paper lantern let go from her hands. It drifts off toward the mountain, rising, and goes over the horizon half a minute later. At the festival, in the evenings (docs/33), the residents let theirs go too. | with the last delivery |
 
 On a phone the seals are tapped; with a mouse free of the pointer lock they
 can be clicked. Each spell has a sound of its own, synthesised in the

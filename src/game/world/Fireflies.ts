@@ -51,7 +51,15 @@ export class Fireflies {
       map: softDot(),
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      // Added light that leaves the frame's alpha alone: grass marks itself
+      // there so the ink passes it by, and plain additive blending wrote
+      // over the mark and outlined every blade behind a mote (docs/32).
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
       vertexColors: true,
       toneMapped: false,
       fog: false,
@@ -85,6 +93,7 @@ export class Fireflies {
    * @param camera         For billboarding.
    * @param light          0–1 illumination of the district underfoot.
    * @param litColour      That district's lit colour, for warm motes.
+   * @param night          0 by day, 1 at night: they are fireflies, and come out after dark.
    */
   update(
     dt: number,
@@ -92,11 +101,14 @@ export class Fireflies {
     camera: THREE.Camera,
     light: number,
     litColour: THREE.Color,
+    night = 0,
   ): void {
     this.time += dt;
 
-    // Even a dark district keeps a few, so the world is never sterile.
-    const active = Math.round(COUNT * (0.18 + light * 0.82));
+    // Even a dark district keeps a few, so the world is never sterile; by
+    // day a lit one has half its night's.
+    const active = Math.round(COUNT * (0.18 + light * 0.82) * (0.5 + night * 0.5));
+    const glow = 1 + night * 0.8;
     this.mesh.count = active;
     if (active === 0) return;
 
@@ -138,7 +150,7 @@ export class Fireflies {
 
       if (colours) {
         // Cold sparks in the dark, the district's own colour once it is lit.
-        _colour.set('#7fa8d8').lerp(litColour, light).multiplyScalar(blink);
+        _colour.set('#7fa8d8').lerp(litColour, light).multiplyScalar(blink * glow);
         colours.setXYZ(i, _colour.r, _colour.g, _colour.b);
       }
     }

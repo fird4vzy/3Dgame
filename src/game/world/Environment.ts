@@ -3,6 +3,17 @@ import { atmosphereUniforms } from '@engine/render/Atmosphere';
 import { PLANET_RADIUS, SEA_LEVEL_RADIUS } from '@config/constants';
 import { Skydome, type SkyState } from './Skydome';
 import { carryTangent } from './skyFrame';
+import {
+  LIGHT_HANDOVER,
+  SKY_HANDOVER,
+  START_HOUR,
+  moonDirection,
+  moonlight,
+  skyLightStrength,
+  starlight,
+  sunDirection,
+  sunlight,
+} from './DayCycle';
 
 /**
  * One lighting mood: everything the environment blends between.
@@ -20,10 +31,14 @@ interface Mood {
   mist: string;
   /** Bounce from below, for the environment capture. */
   ground: string;
+  /**
+   * The sun's light, and the colour of its glow in the sky. After sunset it
+   * is the afterglow only (direct light is gone by then, see `sunlight`);
+   * at night it is black: the moon's light is its own (`MOON`).
+   */
   sun: string;
   /** Direct light, in lux-ish three units. */
   sunIntensity: number;
-  sunElevationDeg: number;
   /** In-scattering toward the sun, sky and fog alike. */
   glow: number;
   hazeDensity: number;
@@ -61,7 +76,6 @@ const DORMANT: Mood = {
   ground: '#4a5a44',
   sun: '#fff4e2',
   sunIntensity: 1.75,
-  sunElevationDeg: 36,
   glow: 0.3,
   hazeDensity: 0.0042,
   mistDensity: 0.012,
@@ -95,7 +109,6 @@ const AWAKE: Mood = {
   ground: '#4f6a36',
   sun: '#fff0cf',
   sunIntensity: 2.25,
-  sunElevationDeg: 42,
   glow: 0.55,
   hazeDensity: 0.0034,
   mistDensity: 0.006,
@@ -116,10 +129,11 @@ const AWAKE: Mood = {
 };
 
 /**
- * The reward for the last delivery: festival evening. A low sun beside the
- * mountain, peach light on the snow, violet in every shadow.
+ * The golden hour, morning and evening: a low sun, peach light on the snow,
+ * violet in every shadow. The last delivery runs the day on to it, and the
+ * festival starts.
  */
-const DAWN: Mood = {
+const GOLDEN: Mood = {
   zenith: '#3857a6',
   mid: '#b08fbc',
   horizon: '#ffc58f',
@@ -128,7 +142,6 @@ const DAWN: Mood = {
   ground: '#5a5236',
   sun: '#ffbe7a',
   sunIntensity: 2.4,
-  sunElevationDeg: 13,
   glow: 1.15,
   hazeDensity: 0.0046,
   mistDensity: 0.012,
@@ -149,17 +162,103 @@ const DAWN: Mood = {
 };
 
 /**
+ * The blue hour, a few degrees after sunset and before sunrise: the sky
+ * deepening to indigo overhead, rose along the horizon where the sun went,
+ * and nothing lit from any one side, so the clouds and the mountain are flat.
+ * The light changes hands here (`SKY_HANDOVER`).
+ */
+const TWILIGHT: Mood = {
+  zenith: '#1e2c66',
+  mid: '#5560a0',
+  horizon: '#d49aa6',
+  haze: '#9488b4',
+  mist: '#a59fc4',
+  ground: '#2f2c36',
+  sun: '#ff8a5c',
+  sunIntensity: 1.6,
+  glow: 1.0,
+  hazeDensity: 0.0042,
+  mistDensity: 0.011,
+  hemiSky: '#8e92cc',
+  hemiGround: '#3d3844',
+  hemiIntensity: 1.05,
+  envIntensity: 0.9,
+  cloudCover: 0.42,
+  cloudLit: '#d79aaa',
+  cloudShade: '#8a7aa8',
+  fujiRock: '#3c4178',
+  fujiSnow: '#e9bccb',
+  ridgeFar: '#6c6ba2',
+  ridgeNear: '#353e5f',
+  mistBand: '#b5a5c8',
+  lowland: '#8e88aa',
+  farHaze: 0.5,
+};
+
+/**
+ * Night: deep blue, never black. A painted night is a blue picture with the
+ * values held up, the lamps the only warm thing in it; one too dark to walk
+ * through is a loading screen. The moon is the light (`MOON`), and the sky's
+ * colour is most of what fills the shade.
+ */
+const NIGHT: Mood = {
+  zenith: '#0b1532',
+  mid: '#16285a',
+  horizon: '#2e4a86',
+  haze: '#25386a',
+  mist: '#2e4274',
+  ground: '#171f22',
+  sun: '#000000',
+  sunIntensity: 0,
+  glow: 0.3,
+  hazeDensity: 0.0036,
+  mistDensity: 0.01,
+  hemiSky: '#5a78c8',
+  hemiGround: '#26303a',
+  hemiIntensity: 1.1,
+  envIntensity: 0.85,
+  cloudCover: 0.4,
+  cloudLit: '#5b6fa3',
+  cloudShade: '#223057',
+  fujiRock: '#202a52',
+  fujiSnow: '#9eb1e2',
+  ridgeFar: '#1e2c56',
+  ridgeNear: '#121d30',
+  mistBand: '#2d4072',
+  lowland: '#1c2c44',
+  farHaze: 0.45,
+};
+
+/** Moonlight: cool, and a fifth of the sun's, which is a great deal more than the real thing. */
+const MOON = {
+  light: new THREE.Color('#9db4f2'),
+  intensity: 0.42,
+  /** Its disk and the glow round it, in the sky. */
+  sky: new THREE.Color('#e2e8ff'),
+};
+
+/**
+ * Where on the way down (the sine of the sun's elevation) each mood is the
+ * whole sky. Between them the moods blend; morning runs the same way up.
+ */
+const DAY_FROM = 0.42;
+const GOLDEN_AT = 0.16;
+const TWILIGHT_AT = SKY_HANDOVER;
+const NIGHT_FROM = -0.28;
+
+/**
  * How sharply mist thins with altitude, per metre. At 0.9 it is down to 40% a
  * metre above the water and gone by four: it lies *on* the lagoon and in the
  * hollows rather than hanging in front of everything.
  */
 const MIST_FALLOFF = 0.9;
 /**
- * Sun azimuth in the sky's frame, whose first axis points at the mountain:
- * well round to its left, so the mountain and everything in front of it is
- * lit from the side — one flank bright, one in shade — and never flat-on.
+ * How far the sun has to move before the sky is captured again as light:
+ * the capture costs a few milliseconds, and the light it gives changes by
+ * nothing the eye could find over a degree or two.
  */
-const SUN_AZIMUTH = -1.15;
+const RECAPTURE_TURN = THREE.MathUtils.degToRad(2);
+const RECAPTURE_RISE = 0.01;
 
 export interface EnvironmentFrame {
   /** Where the player is — defines local up. */
@@ -170,12 +269,16 @@ export interface EnvironmentFrame {
   elapsed: number;
   /** Orbital menu shot: no fog, sun keyed from the camera. */
   menu: boolean;
+  /** The hour of the day, 0–24 (`DayClock`). */
+  hour: number;
 }
 
 const _up = new THREE.Vector3();
 const _tangent = new THREE.Vector3();
 const _bitangent = new THREE.Vector3();
 const _sunLocal = new THREE.Vector3();
+const _moonLocal = new THREE.Vector3();
+const _lightLocal = new THREE.Vector3();
 const _menuOut = new THREE.Vector3();
 const _menuSide = new THREE.Vector3();
 const _basis = new THREE.Matrix4();
@@ -187,6 +290,16 @@ function blendColour(target: THREE.Color, from: string, to: string, t: number): 
   return target.set(from).lerp(_b.set(to), t);
 }
 
+/** A direction in the sky's frame (x mountain, y up, z its right) in world space, this frame. */
+function toWorld(local: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  return out
+    .copy(_tangent)
+    .multiplyScalar(local.x)
+    .addScaledVector(_up, local.y)
+    .addScaledVector(_bitangent, local.z)
+    .normalize();
+}
+
 /**
  * Sky, sun, air and the light they cast — one object, because they are one
  * thing. The sky colour *is* the ambient light; the sun in the sky *is* the
@@ -195,10 +308,17 @@ function blendColour(target: THREE.Color, from: string, to: string, t: number): 
  * the image stops agreeing with itself, which is most of what makes a render
  * look like a render.
  *
- * Image-based lighting is captured from the sky itself, once per mood change,
- * in a canonical frame (local up = +Y), and then *rotated* to the player's
- * frame every frame via `scene.environmentRotation`. Walking round the planet
- * turns the whole sky with you, so recapturing per step would be pure waste.
+ * Image-based lighting is captured from the sky itself whenever the mood or
+ * the sun has moved enough to show, in a canonical frame (local up = +Y), and
+ * then *rotated* to the player's frame every frame via
+ * `scene.environmentRotation`. Walking round the planet turns the whole sky
+ * with you, so recapturing per step would be pure waste.
+ *
+ * The hour (`DayClock`) moves the sun and the moon and walks the moods from
+ * day through the golden hour and the blue hour to night; how far the planet
+ * is lit chooses which day — the pale dormant morning or the awake summer one.
+ * One light casts the shadows: the sun's, handed to the moon after sunset at
+ * a moment when both are dark (`LIGHT_HANDOVER`), so it never jumps.
  */
 export class Environment {
   readonly sun: THREE.DirectionalLight;
@@ -211,6 +331,7 @@ export class Environment {
   private readonly pmrem: THREE.PMREMGenerator;
   private envTarget: THREE.WebGLRenderTarget | null = null;
   private capturedAt = -1;
+  private readonly capturedSun = new THREE.Vector3();
   private captureClock = 0;
 
   private readonly state: SkyState = {
@@ -218,8 +339,13 @@ export class Environment {
     tanA: new THREE.Vector3(1, 0, 0),
     tanB: new THREE.Vector3(0, 0, 1),
     sunDir: new THREE.Vector3(0, 1, 0),
+    moonDir: new THREE.Vector3(0, -1, 0),
+    lightDir: new THREE.Vector3(0, 1, 0),
+    lightStrength: 1,
     fujiDir: new THREE.Vector3(1, 0, 0),
     sunColour: new THREE.Color(),
+    moonColour: new THREE.Color(0, 0, 0),
+    night: 0,
     glow: 0,
     zenith: new THREE.Color(),
     mid: new THREE.Color(),
@@ -254,13 +380,15 @@ export class Environment {
   private readonly frameAxis = new THREE.Vector3();
   private readonly frameUp = new THREE.Vector3();
   private frameSet = false;
-  private dawnLevel = 0;
-  private sunElevation = 0.5;
+  private goldenLevel = 0;
+  private height = 0.5;
   private hazeDensity = 0.01;
   private mistDensity = 0.04;
   private hemiIntensity = 0.3;
   private envIntensity = 1;
   private sunIntensity = 2;
+  /** What the one shadow-casting light is giving: the sun's or the moon's. */
+  private keyIntensity = 2;
   private readonly sunLightColour = new THREE.Color();
 
   constructor(
@@ -300,9 +428,19 @@ export class Environment {
     atmosphereUniforms.atmoSeaRadius.value = SEA_LEVEL_RADIUS;
   }
 
-  /** How far into the golden hour the sky is, 0..1. */
+  /** How far into the golden hour the sky is, 0..1 (and back out into the blue hour). */
   get dawn(): number {
-    return this.dawnLevel;
+    return this.goldenLevel;
+  }
+
+  /** The sine of the sun's elevation: 1 overhead, 0 on the horizon, below 0 at night. */
+  get sunHeight(): number {
+    return this.height;
+  }
+
+  /** 0 by day, 1 once the stars are out. */
+  get night(): number {
+    return this.state.night;
   }
 
   /** The current far-air colour, for anything that must match the horizon. */
@@ -349,7 +487,12 @@ export class Environment {
   }
 
   update(frame: EnvironmentFrame, dt: number): void {
-    this.blendMood(frame.illumination);
+    // The orbital menu shot is always the morning: it is the box art.
+    const hour = frame.menu ? START_HOUR : frame.hour;
+    sunDirection(hour, _sunLocal);
+    moonDirection(hour, _moonLocal);
+    this.height = _sunLocal.y;
+    this.blendMood(frame.illumination, _sunLocal.y);
     this.state.time = frame.elapsed;
 
     // Local frame at the player, carried rather than rebuilt (see frameAxis).
@@ -361,24 +504,42 @@ export class Environment {
     _bitangent.crossVectors(_tangent, _up).normalize();
     this.state.fujiDir.copy(_tangent);
 
-    // The sun in that frame, at the mood's elevation.
-    const e = this.sunElevation;
-    _sunLocal.set(
-      Math.cos(e) * Math.cos(SUN_AZIMUTH),
-      Math.sin(e),
-      Math.cos(e) * Math.sin(SUN_AZIMUTH),
-    );
+    // The sun and the moon in that frame, at the hour's places.
+    const s = this.state;
+    toWorld(_sunLocal, s.sunDir);
+    toWorld(_moonLocal, s.moonDir);
+
+    // The clouds and the mountain are lit from the sun's side by day and the
+    // moon's by night, flat at the blue-hour handover between them.
+    const moonUp = _moonLocal.y;
+    const sunUp = _sunLocal.y;
+    _lightLocal.copy(sunUp > SKY_HANDOVER ? _sunLocal : _moonLocal);
+    toWorld(_lightLocal, s.lightDir);
+    s.lightStrength = skyLightStrength(sunUp, moonUp);
+    s.night = starlight(sunUp);
+    // The moon comes out as the sun goes down.
+    const moonShows =
+      (1 - THREE.MathUtils.smoothstep(sunUp, -0.12, 0.08)) * THREE.MathUtils.smoothstep(moonUp, -0.03, 0.04);
+    s.moonColour.copy(MOON.sky).multiplyScalar(moonShows);
+
+    // One light casts the shadows: the sun's while it is up, the moon's
+    // after. Both are dark at the handover.
+    const byMoon = sunUp <= LIGHT_HANDOVER;
+    if (byMoon) {
+      this.keyIntensity = MOON.intensity * moonlight(sunUp, moonUp);
+      this.sun.color.copy(MOON.light);
+    } else {
+      this.keyIntensity = this.sunIntensity * sunlight(sunUp);
+      this.sun.color.copy(this.sunLightColour);
+    }
 
     if (frame.menu) {
       this.keyFromCamera(frame.camera);
+      this.keyIntensity = this.sunIntensity;
+      this.sun.color.copy(this.sunLightColour);
     } else {
-      this.state.sunDir
-        .copy(_tangent)
-        .multiplyScalar(_sunLocal.x)
-        .addScaledVector(_up, _sunLocal.y)
-        .addScaledVector(_bitangent, _sunLocal.z)
-        .normalize();
-      this.sun.position.copy(frame.anchor).addScaledVector(this.state.sunDir, 80);
+      const key = byMoon ? s.moonDir : s.sunDir;
+      this.sun.position.copy(frame.anchor).addScaledVector(key, 80);
       this.sun.target.position.copy(frame.anchor);
     }
     this.sun.target.updateMatrixWorld();
@@ -394,8 +555,7 @@ export class Environment {
     // grey wash behind the title.
     this.skydome.mesh.visible = !frame.menu;
 
-    this.sun.color.copy(this.sunLightColour);
-    this.sun.intensity = this.sunIntensity;
+    this.sun.intensity = this.keyIntensity;
     this.ambient.intensity = this.hemiIntensity;
 
     // The air.
@@ -406,14 +566,17 @@ export class Environment {
     u.atmoSunColour.value.copy(this.state.sunColour);
     u.atmoParams.value.set(this.hazeDensity, this.mistDensity, MIST_FALLOFF, this.state.glow);
 
-    // The sky as light: recapture when the mood has moved, rotate every frame.
+    // The sky as light: recapture when the mood or the sun has moved,
+    // rotate every frame.
     this.captureClock += dt;
-    if (
-      this.capturedAt < 0 ||
-      (Math.abs(frame.illumination - this.capturedAt) > 0.01 && this.captureClock > 0.25)
-    ) {
+    const moved =
+      Math.abs(frame.illumination - this.capturedAt) > 0.01 ||
+      this.capturedSun.angleTo(_sunLocal) > RECAPTURE_TURN ||
+      Math.abs(this.capturedSun.y - _sunLocal.y) > RECAPTURE_RISE;
+    if (this.capturedAt < 0 || (moved && this.captureClock > 0.25)) {
       this.capture();
       this.capturedAt = frame.illumination;
+      this.capturedSun.copy(_sunLocal);
       this.captureClock = 0;
     }
     this.scene.environmentIntensity = this.envIntensity;
@@ -434,20 +597,28 @@ export class Environment {
     this.scene.environment = null;
   }
 
-  private blendMood(illumination: number): void {
+  /**
+   * The moods, blended: the day chosen by how far the planet is lit, then on
+   * through gold and the blue hour to night by how high the sun is.
+   */
+  private blendMood(illumination: number, sunHeight: number): void {
     const lit = THREE.MathUtils.clamp(illumination, 0, 1);
-    // Golden hour belongs to the fifth delivery: none at all below 0.8, so
-    // four districts out of five still buys you afternoon.
-    const dawn = THREE.MathUtils.smoothstep(lit, 0.8, 1.0);
-    this.dawnLevel = dawn;
+    const golden = 1 - THREE.MathUtils.smoothstep(sunHeight, GOLDEN_AT, DAY_FROM);
+    const twilight = 1 - THREE.MathUtils.smoothstep(sunHeight, TWILIGHT_AT, GOLDEN_AT);
+    const night = 1 - THREE.MathUtils.smoothstep(sunHeight, NIGHT_FROM, TWILIGHT_AT);
+    this.goldenLevel = golden * (1 - twilight);
 
     const colour = (target: THREE.Color, key: keyof Mood): void => {
       blendColour(target, DORMANT[key] as string, AWAKE[key] as string, lit);
-      target.lerp(_a.set(DAWN[key] as string), dawn);
+      target.lerp(_a.set(GOLDEN[key] as string), golden);
+      target.lerp(_a.set(TWILIGHT[key] as string), twilight);
+      target.lerp(_a.set(NIGHT[key] as string), night);
     };
     const scalar = (key: keyof Mood): number => {
-      const base = THREE.MathUtils.lerp(DORMANT[key] as number, AWAKE[key] as number, lit);
-      return THREE.MathUtils.lerp(base, DAWN[key] as number, dawn);
+      let value = THREE.MathUtils.lerp(DORMANT[key] as number, AWAKE[key] as number, lit);
+      value = THREE.MathUtils.lerp(value, GOLDEN[key] as number, golden);
+      value = THREE.MathUtils.lerp(value, TWILIGHT[key] as number, twilight);
+      return THREE.MathUtils.lerp(value, NIGHT[key] as number, night);
     };
 
     const s = this.state;
@@ -473,31 +644,28 @@ export class Environment {
     s.cloudCover = scalar('cloudCover');
     s.glow = scalar('glow');
     this.sunIntensity = scalar('sunIntensity');
-    this.sunElevation = THREE.MathUtils.degToRad(scalar('sunElevationDeg'));
     this.hazeDensity = scalar('hazeDensity');
     this.mistDensity = scalar('mistDensity');
     this.hemiIntensity = scalar('hemiIntensity');
     this.envIntensity = scalar('envIntensity');
 
     // The colour scattered toward the eye is the sun's colour at a strength
-    // that reads as glow, not as a second sun.
+    // that reads as glow, not as a second sun. It outlasts the sun's direct
+    // light by the length of the afterglow, and is gone by night.
     s.sunColour.copy(this.sunLightColour).multiplyScalar(0.55 + this.sunIntensity * 0.12);
   }
 
   /** Re-render the sky into the image-based lighting, in the canonical frame. */
   private capture(): void {
-    const s = this.state;
-    const canonicalSun = new THREE.Vector3(
-      Math.cos(this.sunElevation) * Math.cos(SUN_AZIMUTH),
-      Math.sin(this.sunElevation),
-      Math.cos(this.sunElevation) * Math.sin(SUN_AZIMUTH),
-    );
+    // The sky's own frame is the canonical one: its directions go in as they are.
     this.captureDome.apply({
-      ...s,
+      ...this.state,
       up: new THREE.Vector3(0, 1, 0),
       tanA: new THREE.Vector3(1, 0, 0),
       tanB: new THREE.Vector3(0, 0, 1),
-      sunDir: canonicalSun,
+      sunDir: _sunLocal.clone(),
+      moonDir: _moonLocal.clone(),
+      lightDir: _lightLocal.clone(),
       fujiDir: new THREE.Vector3(1, 0, 0),
     });
     const target = this.pmrem.fromScene(this.captureScene, 0, 0.1, 200, { size: 128 });

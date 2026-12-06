@@ -43,6 +43,8 @@ async function open(context) {
       if (button) button.click();
     }
   });
+  // Late morning, held: the tool takes minutes, and the day would move on under it.
+  await page.evaluate(() => window.__lumenpost.scene.clock.hold(11));
   return page;
 }
 
@@ -218,10 +220,12 @@ console.log(
   }),
 );
 
-// 7. Sky Lantern at the festival: every district lit, a handful let go, and
-// the residents' own, looking up toward the mountain.
+// 7. Sky Lantern at the festival: every district lit, after dark (the
+// festival keeps the evenings, docs/33), a handful let go, and the residents'
+// own, looking up toward the mountain.
 await page.evaluate(() => {
   const s = window.__lumenpost.scene;
+  s.clock.hold(20.2);
   s.illumination.reset();
   s.illumination.restore(s.districts.all.map((d) => d.def.id));
 });
