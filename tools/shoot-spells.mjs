@@ -4,7 +4,8 @@
  * Lantern Thread at the start (to the first giver) and from across the planet
  * (over hills and roofs), Featherstep at the top of a jump (and how high that
  * jump really went on the real ground), Meadow Wake from behind and from the
- * front, the spell bar and its learn cards, and the bar on a phone.
+ * front, Firefly Call on its way out and waiting, Sky Lanterns over the
+ * festival, the spell bar and its learn cards, and the bar on a phone.
  *
  * Usage:  npm run dev
  *         node tools/shoot-spells.mjs <outDir>
@@ -199,7 +200,57 @@ await page.waitForTimeout(900);
 await page.screenshot({ path: `${out}/spell-meadow-wide.png` });
 console.log('after', await stats(page));
 
-// 6. A refusal: the thread with nobody waiting is not possible at the start, so
+// 6. Firefly Call: every spell learned, then the fireflies sent to whatever is
+// lost near the Landing, seen from above and behind once they have arrived.
+await page.evaluate(() => window.__lumenpost.scene.spells.setDeliveries(5));
+await stage(page, { district: 'landing', heading: 300, arm: 8.5, pitch: -30 });
+await page.waitForTimeout(4500);
+await page.keyboard.press('Digit4');
+await page.waitForTimeout(700);
+await page.screenshot({ path: `${out}/spell-fireflies-out.png` });
+await page.waitForTimeout(3500);
+await page.screenshot({ path: `${out}/spell-fireflies-waiting.png` });
+console.log(
+  'fireflies',
+  await page.evaluate(() => {
+    const f = window.__lumenpost.scene.spellEffects.fireflies;
+    return { live: f.live, waiting: f.waitingOver().length };
+  }),
+);
+
+// 7. Sky Lantern at the festival: every district lit, a handful let go, and
+// the residents' own, looking up toward the mountain.
+await page.evaluate(() => {
+  const s = window.__lumenpost.scene;
+  s.illumination.reset();
+  s.illumination.restore(s.districts.all.map((d) => d.def.id));
+});
+await page.evaluate(() => {
+  const s = window.__lumenpost.scene;
+  const def = s.districts.all.find((d) => d.def.id === 'landing').def;
+  const lat = (def.centre.lat * Math.PI) / 180;
+  const lon = (def.centre.lon * Math.PI) / 180;
+  const V = s.player.object3D.position.constructor;
+  const up = new V(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)).normalize();
+  const pos = up.clone().multiplyScalar(s.terrain.heightAt(up) + 0.2);
+  const forward = s.environment.landmarkDirection.clone().projectOnPlane(up).normalize();
+  s.controller.teleport(pos, forward);
+  s.rig.wantedArm = 4.5;
+  s.rig.currentArm = 4.5;
+  s.rig.reset(pos, forward);
+  s.rig.pitch = (14 * Math.PI) / 180;
+});
+for (let i = 0; i < 6; i++) {
+  await page.waitForTimeout(1300);
+  await page.keyboard.press('Digit5');
+}
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${out}/spell-lantern-release.png` });
+await page.waitForTimeout(9000);
+await page.screenshot({ path: `${out}/spell-lantern-festival.png` });
+console.log('lanterns aloft', await page.evaluate(() => window.__lumenpost.scene.spellEffects.lanterns.live));
+
+// 8. A refusal: the thread with nobody waiting is not possible at the start, so
 // show the Featherstep one with a heavy parcel.
 await page.evaluate(() => window.__lumenpost.scene.attachParcel('preview', '#ffd27a', 'heavy'));
 await page.keyboard.press('Digit2');
@@ -208,10 +259,10 @@ await page.screenshot({ path: `${out}/spell-refused.png` });
 await page.evaluate(() => window.__lumenpost.scene.detachParcel());
 await context.close();
 
-// 7. The bar on a phone.
+// 9. The bar on a phone, all five learned.
 const phone = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 const mobile = await open(phone);
-await mobile.evaluate(() => window.__lumenpost.scene.spells.setDeliveries(2, false));
+await mobile.evaluate(() => window.__lumenpost.scene.spells.setDeliveries(5, false));
 await mobile.touchscreen.tap(600, 200);
 await mobile.waitForTimeout(1200);
 await mobile.screenshot({ path: `${out}/spell-phone.png` });

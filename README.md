@@ -21,7 +21,7 @@ npm run test:all     # typecheck + lint + unit + build
 
 Controls: **WASD** to move (she runs; hold **Shift** to walk — or turn that
 round in Settings), **Space** to jump (tap for a hop), **E** to talk and pick
-up, **1 2 3** for her spells (the d-pad on a gamepad), **C** for the postcard
+up, **1–5** for her spells (the d-pad and the right bumper on a gamepad), **C** for the postcard
 camera, **Tab** for the journal, mouse to look (the
 game takes the pointer when you start or click it; **Esc** pauses and gives it
 back). Gamepad works, and so does touch: a stick appears under the left thumb,
@@ -84,10 +84,11 @@ data is authored in.
   [`src/data/activities.ts`](src/data/activities.ts) — and a standing that
   earns two things that change how the game plays
 - **The festival**: the last delivery starts fireworks over the mountain
-- **Three spells** ([`docs/32`](docs/32-small-magic.md)), learned along the
+- **Five spells** ([`docs/32`](docs/32-small-magic.md)), learned along the
   round: a thread of light to whoever is waiting, a feather-light jump onto
-  the roofs, and a meadow that opens round her feet and stays
-- 294 unit tests, two browser suites including a scripted playthrough
+  the roofs, a meadow that opens round her feet and stays, fireflies that
+  find what is lost, and sky lanterns for the festival
+- 299 unit tests, two browser suites including a scripted playthrough
 
 Payload today: 0.3 MB gzipped JS, 6.6 MB of models, 16.5 MB for the VRM plus
 0.5 MB of captured clips, 2.2 MB of audio. Grass, trees, leaf textures, sky

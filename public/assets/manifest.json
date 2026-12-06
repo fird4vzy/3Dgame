@@ -134,6 +134,36 @@
           "type": "audio",
           "url": "assets/audio/sfx/sfx_ui_back.{ext}",
           "bytes": 2421
+        },
+        {
+          "id": "sfx_spell_thread",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_thread.{ext}",
+          "bytes": 12116
+        },
+        {
+          "id": "sfx_spell_feather",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_feather.{ext}",
+          "bytes": 12004
+        },
+        {
+          "id": "sfx_spell_meadow",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_meadow.{ext}",
+          "bytes": 19532
+        },
+        {
+          "id": "sfx_spell_fireflies",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_fireflies.{ext}",
+          "bytes": 17827
+        },
+        {
+          "id": "sfx_spell_lantern",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_lantern.{ext}",
+          "bytes": 20327
         }
       ]
     },

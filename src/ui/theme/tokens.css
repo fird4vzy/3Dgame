@@ -1027,11 +1027,15 @@
     left: calc(148px + env(safe-area-inset-left));
     bottom: calc(20px + env(safe-area-inset-bottom));
     transform: none;
-    gap: 12px;
+    gap: 9px;
   }
+  /* Five fit between the stick's ring and the camera button on a phone held sideways. */
   .lp-spell {
-    width: 52px;
-    height: 52px;
+    width: 46px;
+    height: 46px;
+  }
+  .lp-spell-seal {
+    font-size: 1.3rem;
   }
   .lp-spell-note {
     left: calc(148px + env(safe-area-inset-left));

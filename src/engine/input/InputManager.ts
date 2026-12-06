@@ -47,6 +47,8 @@ export class InputManager {
     spell1: makeButton(),
     spell2: makeButton(),
     spell3: makeButton(),
+    spell4: makeButton(),
+    spell5: makeButton(),
   };
 
   private readonly keysDown = new Set<string>();
@@ -343,15 +345,18 @@ export class InputManager {
 
     const pressed = (i: number) => pad.buttons[i]?.pressed ?? false;
     const anyInput =
-      move.x !== 0 || move.y !== 0 || look.x !== 0 || look.y !== 0 || pressed(0) || pressed(9) || pressed(12) || pressed(14) || pressed(15);
+      move.x !== 0 || move.y !== 0 || look.x !== 0 || look.y !== 0 || pressed(0) || pressed(9) || [5, 12, 13, 14, 15].some(pressed);
     if (anyInput) this.setDevice('gamepad');
 
     this.syncHeld('jump', pressed(0));
     this.syncHeld('interact', pressed(2));
-    // The d-pad is the spell bar: left, up, right, as the slots are laid out.
+    // The d-pad is the spell bar: left, up, right, down, as the slots are
+    // read; the fifth, the festival's, is on the right bumper.
     this.syncHeld('spell1', pressed(14));
     this.syncHeld('spell2', pressed(12));
     this.syncHeld('spell3', pressed(15));
+    this.syncHeld('spell4', pressed(13));
+    this.syncHeld('spell5', pressed(5));
     this.syncHeld('pause', pressed(9));
     this.syncHeld('camera', pressed(3));
     this.syncHeld('journal', pressed(8));

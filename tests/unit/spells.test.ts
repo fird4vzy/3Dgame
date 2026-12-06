@@ -13,9 +13,11 @@ import { SpellSystem } from '../../src/game/systems/SpellSystem';
 import { threadPath } from '../../src/game/world/spells/LanternThread';
 import { Meadow, flowerGeometry } from '../../src/game/world/spells/Meadow';
 import { Feathers } from '../../src/game/world/spells/Feathers';
+import { FireflyCall, nearestFinds } from '../../src/game/world/spells/FireflyCall';
+import { SkyLanterns } from '../../src/game/world/spells/SkyLanterns';
 import { PlanetTerrain } from '../../src/game/world/PlanetTerrain';
 import { SEA_LEVEL_RADIUS } from '../../src/config/constants';
-import { FEATHER, MEADOW, SPELLS } from '../../src/data/spells';
+import { FEATHER, FIREFLIES, LANTERN, MEADOW, SPELLS } from '../../src/data/spells';
 import { CONTRACTS } from '../../src/data/content';
 
 function rng(seed: number): () => number {
@@ -37,7 +39,7 @@ describe('the spells', () => {
     return { spells: new SpellSystem(bus), events };
   };
 
-  it('are learned one more with each of the first deliveries, all before the story ends', () => {
+  it('are learned one more with each of the first deliveries, and the last with the last parcel', () => {
     const { spells, events } = make();
     expect(spells.knows('thread')).toBe(true);
     expect(spells.knows('feather')).toBe(false);
@@ -46,13 +48,21 @@ describe('the spells', () => {
     expect(spells.knows('meadow')).toBe(false);
     spells.setDeliveries(2);
     expect(spells.knows('meadow')).toBe(true);
-    expect(events).toEqual(['learned:feather', 'learned:meadow']);
-    for (const spell of SPELLS) expect(spell.learnedAfter).toBeLessThan(CONTRACTS.length);
+    spells.setDeliveries(3);
+    expect(spells.knows('fireflies')).toBe(true);
+    spells.setDeliveries(CONTRACTS.length - 1);
+    expect(spells.knows('lantern')).toBe(false);
+    spells.setDeliveries(CONTRACTS.length);
+    expect(spells.knows('lantern')).toBe(true);
+    expect(events).toEqual(['learned:feather', 'learned:meadow', 'learned:fireflies', 'learned:lantern']);
+    // Every spell can be had in one play-through, and the sky lantern is the festival's.
+    for (const spell of SPELLS) expect(spell.learnedAfter).toBeLessThanOrEqual(CONTRACTS.length);
+    expect(SPELLS.find((spell) => spell.id === 'lantern')!.learnedAfter).toBe(CONTRACTS.length);
   });
 
   it('are restored from a save without announcing themselves', () => {
     const { spells, events } = make();
-    spells.setDeliveries(4, false);
+    spells.setDeliveries(CONTRACTS.length, false);
     expect(SPELLS.every((spell) => spells.knows(spell.id))).toBe(true);
     expect(events).toEqual([]);
   });
@@ -100,7 +110,7 @@ describe('the spells', () => {
     expect(spells.isActive('feather')).toBe(false);
   });
 
-  it('are on 1, 2 and 3', () => {
+  it('are on 1 to 5', () => {
     const input = new RealInput({} as unknown as HTMLElement, { emit: () => undefined } as unknown as EventBus);
     const press = (code: string): void =>
       (input as unknown as { onKeyDown: (e: Partial<KeyboardEvent>) => void }).onKeyDown({
@@ -109,7 +119,9 @@ describe('the spells', () => {
         preventDefault: () => {},
       });
     press('Digit2');
+    press('Digit5');
     expect(input.wasPressed('spell2')).toBe(true);
+    expect(input.wasPressed('spell5')).toBe(true);
     expect(input.wasPressed('spell1')).toBe(false);
   });
 });
@@ -326,5 +338,81 @@ describe('the feathers Featherstep sheds', () => {
     const feathers = new Feathers(4);
     for (let i = 0; i < 10; i++) feathers.emit(new THREE.Vector3(0, 61, 0));
     expect(feathers.live).toBe(4);
+  });
+});
+
+describe('Firefly Call', () => {
+  const ground = (x: number, y: number, z: number, lift = 0): THREE.Vector3 => {
+    const d = new THREE.Vector3(x, y, z).normalize();
+    return d.multiplyScalar(PlanetTerrain.heightAt(d) + lift);
+  };
+
+  it('goes to the nearest lost things within reach, and no farther', () => {
+    const her = ground(0, 1, 0);
+    const near = ground(0.05, 1, 0);
+    const nearer = ground(0, 1, 0.03);
+    const far = ground(1, 0.2, 0);
+    expect(nearestFinds(her, [far, near, nearer])).toEqual([nearer, near]);
+    const many = Array.from({ length: 12 }, (_, i) => ground(0.01 * (i + 1), 1, 0));
+    expect(nearestFinds(her, many)).toHaveLength(FIREFLIES.targets);
+    expect(nearestFinds(her, [far])).toEqual([]);
+  });
+
+  it('flies out, waits over each find, and leaves the ones that are found', () => {
+    const call = new FireflyCall();
+    const camera = new THREE.PerspectiveCamera();
+    const her = ground(0, 1, 0, 1);
+    const a = ground(0.15, 1, 0);
+    const b = ground(0, 1, 0.2);
+    camera.position.copy(her).multiplyScalar(1.05);
+    call.send(her, [a, b], rng(5));
+    expect(call.live).toBe(2 * FIREFLIES.perTarget);
+
+    for (let i = 0; i < 6 * 60; i++) call.update(1 / 60, camera);
+    const waiting = call.waitingOver();
+    expect(waiting.filter((p) => p.equals(a))).toHaveLength(FIREFLIES.perTarget);
+    expect(waiting.filter((p) => p.equals(b))).toHaveLength(FIREFLIES.perTarget);
+
+    // b is picked up: its fireflies go out, a's stay.
+    call.keepOnly([a]);
+    for (let i = 0; i < 2 * 60; i++) call.update(1 / 60, camera);
+    expect(call.live).toBe(FIREFLIES.perTarget);
+    call.release();
+    for (let i = 0; i < 2 * 60; i++) call.update(1 / 60, camera);
+    expect(call.live).toBe(0);
+  });
+});
+
+describe('Sky Lantern', () => {
+  it('rises and drifts toward the mountain, and goes out at the end of its flight', () => {
+    const lanterns = new SkyLanterns();
+    const camera = new THREE.PerspectiveCamera();
+    const start = new THREE.Vector3(0, 61.5, 0);
+    const toward = new THREE.Vector3(1, 0, 0);
+    lanterns.release(start, toward, rng(2));
+    for (let i = 0; i < 10 * 60; i++) lanterns.update(1 / 60, camera);
+    const [height] = lanterns.heights;
+    // Half a metre a second once it is warm: it goes away more than it goes up.
+    expect(height! - start.length()).toBeGreaterThan(4);
+    expect(height! - start.length()).toBeLessThan(9);
+    for (let i = 0; i < LANTERN.life * 1.2 * 60; i++) lanterns.update(1 / 60, camera);
+    expect(lanterns.live).toBe(0);
+  });
+
+  it('keeps no more in the sky than it holds', () => {
+    const lanterns = new SkyLanterns(6);
+    for (let i = 0; i < 10; i++) lanterns.release(new THREE.Vector3(0, 61, 0), new THREE.Vector3(1, 0, 0));
+    expect(lanterns.live).toBe(6);
+  });
+
+  it('drifts the way it is sent', () => {
+    const lanterns = new SkyLanterns();
+    const camera = new THREE.PerspectiveCamera();
+    lanterns.release(new THREE.Vector3(0, 61, 0), new THREE.Vector3(1, 0, 0), rng(4));
+    for (let i = 0; i < 20 * 60; i++) lanterns.update(1 / 60, camera);
+    const position = (lanterns as unknown as { lanterns: Array<{ alive: boolean; position: THREE.Vector3 }> }).lanterns.find(
+      (l) => l.alive,
+    )!.position;
+    expect(position.x).toBeGreaterThan(2);
   });
 });

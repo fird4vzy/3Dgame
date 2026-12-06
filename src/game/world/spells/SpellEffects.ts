@@ -8,6 +8,8 @@ import type { Lightness } from '@game/components/SphericalCharacterController';
 import { LanternThread } from './LanternThread';
 import { Meadow } from './Meadow';
 import { Feathers } from './Feathers';
+import { FireflyCall, nearestFinds } from './FireflyCall';
+import { SkyLanterns } from './SkyLanterns';
 import { PlanetTerrain } from '../PlanetTerrain';
 
 export interface SpellEffectsDeps {
@@ -30,8 +32,12 @@ export interface SpellEffectsDeps {
   busy(): boolean;
   /** Raise a hand, if she is standing still. */
   gesture(): void;
-  /** Where the camera is, for things that turn to face it. */
-  camera(): THREE.Vector3;
+  /** The camera, for things that turn to face it. */
+  camera(): THREE.Camera;
+  /** Everything still lost: shards, keepsakes, stamps not yet taken. */
+  hiddenFinds(): THREE.Vector3[];
+  /** Along the ground toward the mountain, where the sky lanterns drift. */
+  mountain(): THREE.Vector3;
 }
 
 const THREAD_GOLD = new THREE.Color('#ffc45c');
@@ -58,6 +64,10 @@ export class SpellEffects {
   readonly thread: LanternThread;
   readonly meadow: Meadow;
   readonly feathers = new Feathers();
+  readonly fireflies = new FireflyCall();
+  readonly lanterns = new SkyLanterns();
+  /** Seconds since the fireflies last checked their finds are still lost. */
+  private fireflyCheck = 0;
 
   private threadMotes = 0;
   private featherMotes = 0;
@@ -68,11 +78,12 @@ export class SpellEffects {
   constructor(private readonly deps: SpellEffectsDeps) {
     this.thread = new LanternThread(deps.collision);
     this.meadow = new Meadow(deps.collision, (position) => this.glint(position));
-    deps.scene.add(this.thread.group, this.meadow.mesh, this.feathers.mesh);
+    deps.scene.add(this.thread.group, this.meadow.mesh, this.feathers.mesh, this.fireflies.group, this.lanterns.group);
 
     deps.bus.on('spell:ended', ({ id }) => {
       if (id === 'thread') this.thread.stop();
       if (id === 'feather') this.featherPuff(0.6);
+      if (id === 'fireflies') this.fireflies.release();
     });
   }
 
@@ -104,8 +115,22 @@ export class SpellEffects {
         this.sparkAtHand(MEADOW_GLINT, 14);
         break;
       }
+      case 'fireflies': {
+        const targets = nearestFinds(this.deps.feet(), this.deps.hiddenFinds());
+        this.fireflies.send(this.deps.hand(_hand), targets);
+        break;
+      }
+      case 'lantern':
+        this.releaseLantern(this.deps.hand(_hand));
+        break;
     }
     return null;
+  }
+
+  /** A sky lantern let go at `from`, as at the festival anyone may. */
+  releaseLantern(from: THREE.Vector3): void {
+    _up.copy(from).normalize();
+    this.lanterns.release(_pos.copy(from).addScaledVector(_up, 0.25), this.deps.mountain());
   }
 
   /** The slot for a keyboard number or a d-pad direction. */
@@ -123,8 +148,18 @@ export class SpellEffects {
     if (spells.isActive('thread') && !target) spells.end('thread');
     this.thread.update(dt, this.deps.hand(_hand), target);
     this.meadow.update(dt);
-    this.feathers.update(dt, this.deps.camera());
+    const camera = this.deps.camera();
+    this.feathers.update(dt, camera.position);
     this.updateWaves(dt);
+    this.lanterns.update(dt, camera);
+
+    // A firefly over something just found has nothing to wait for.
+    this.fireflyCheck += dt;
+    if (this.fireflyCheck > 0.4 && this.fireflies.live > 0) {
+      this.fireflyCheck = 0;
+      this.fireflies.keepOnly(this.deps.hiddenFinds());
+    }
+    this.fireflies.update(dt, camera);
 
     if (this.thread.isShowing && target) {
       this.threadMotes += dt;
@@ -162,6 +197,8 @@ export class SpellEffects {
     this.thread.stop();
     this.meadow.clear();
     this.feathers.clear();
+    this.fireflies.clear();
+    this.lanterns.clear();
     this.waves.length = 0;
   }
 
@@ -169,6 +206,8 @@ export class SpellEffects {
     this.thread.dispose();
     this.meadow.dispose();
     this.feathers.dispose();
+    this.fireflies.dispose();
+    this.lanterns.dispose();
   }
 
   /**
@@ -208,6 +247,7 @@ export class SpellEffects {
     if (this.deps.busy()) return 'busy';
     if (id === 'thread' && !this.deps.threadTarget(_target)) return 'nowhere';
     if (id === 'feather' && this.deps.carryingHeavy()) return 'heavy';
+    if (id === 'fireflies' && nearestFinds(this.deps.feet(), this.deps.hiddenFinds()).length === 0) return 'nothing';
     return null;
   }
 

@@ -13,10 +13,12 @@ export type ButtonAction =
   | 'camera'
   /** Open the courier's journal. */
   | 'journal'
-  /** The three slots of the spell bar. */
+  /** The slots of the spell bar. */
   | 'spell1'
   | 'spell2'
-  | 'spell3';
+  | 'spell3'
+  | 'spell4'
+  | 'spell5';
 
 export interface Vec2 {
   x: number;
@@ -34,6 +36,8 @@ export const DEFAULT_KEY_BINDINGS: Record<ButtonAction, string[]> = {
   spell1: ['Digit1', 'Numpad1'],
   spell2: ['Digit2', 'Numpad2'],
   spell3: ['Digit3', 'Numpad3'],
+  spell4: ['Digit4', 'Numpad4'],
+  spell5: ['Digit5', 'Numpad5'],
 };
 
 export const MOVE_KEYS = {

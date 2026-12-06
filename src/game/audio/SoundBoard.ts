@@ -7,6 +7,15 @@ import { DISTRICTS } from '../../data/content';
 
 const STEM_IDS = ['base', 'bass', 'guitar', 'arp', 'strings', 'choir'] as const;
 
+/** How loud each spell is, by ear against the music and the footsteps. */
+const SPELL_VOLUME: Record<string, number> = {
+  thread: 0.42,
+  feather: 0.4,
+  meadow: 0.45,
+  fireflies: 0.38,
+  lantern: 0.46,
+};
+
 /**
  * Turns gameplay events into sound.
  *
@@ -147,18 +156,10 @@ export class SoundBoard {
       void total;
     });
 
-    // Spells have no samples of their own yet; each is voiced from the chimes
-    // there are, so the three are told apart by ear (docs/31 lists real ones).
+    // Each spell its own sound, all in the score's key (tools/generate-audio.mjs).
+    // A little pitch variation, so the fourth lantern in a row is not the first again.
     this.bus.on('spell:cast', ({ id }) => {
-      if (id === 'thread') {
-        this.play('sfx_shard_collect', { volume: 0.38, pitchVariation: 1, priority: 2 });
-      } else if (id === 'feather') {
-        this.play('sfx_jump', { volume: 0.4, pitchVariation: 1, priority: 2 });
-        this.play('sfx_shard_collect', { volume: 0.2, pitchVariation: 3, priority: 1 });
-      } else {
-        this.play('sfx_parcel_pickup', { volume: 0.42, pitchVariation: 1, priority: 2 });
-        this.play('sfx_shard_collect', { volume: 0.24, pitchVariation: 2, priority: 1 });
-      }
+      this.play(`sfx_spell_${id}`, { volume: SPELL_VOLUME[id] ?? 0.4, pitchVariation: 0.6, priority: 2 });
     });
     this.bus.on('spell:fizzled', ({ reason }) => {
       if (reason !== 'cooling') this.play('sfx_ui_back', { bus: 'ui', volume: 0.3 });

@@ -12,7 +12,8 @@
  * key, and give a composer a spec to replace. Swapping in real music means
  * dropping files with the same names and lengths into the same folders.
  *
- * Usage:  node tools/generate-audio.mjs [outDir]
+ * Usage:  node tools/generate-audio.mjs [outDir] [--only=<name prefix>]
+ *         (e.g. --only=sfx_spell to remake the spell sounds and nothing else)
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -386,6 +387,110 @@ function ignite() {
   return normalise(out, 0.62);
 }
 
+/** A note whose pitch glides from `from` to `to` (exponentially, as the ear hears it). */
+function sweep(out, { start, duration, from, to, gain = 0.2, wave = 'sine', env, tremolo = 0 }) {
+  const [attack, decay, sustain, release] = env ?? [0.01, 0.1, 0.7, 0.15];
+  const osc = OSC[wave] ?? OSC.sine;
+  const startSample = Math.floor(start * SAMPLE_RATE);
+  const endSample = Math.min(out.length, Math.floor((start + duration) * SAMPLE_RATE));
+  let phase = 0;
+  for (let i = startSample; i < endSample; i++) {
+    const t = (i - startSample) / SAMPLE_RATE;
+    const amp = envelope(t, duration, attack, decay, sustain, release) * gain;
+    const frequency = from * Math.pow(to / from, t / duration);
+    phase += (2 * Math.PI * frequency) / SAMPLE_RATE;
+    const shimmer = tremolo ? 0.75 + 0.25 * Math.sin(2 * Math.PI * tremolo * t) : 1;
+    out[i] += osc(phase) * amp * shimmer;
+  }
+}
+
+// ── the spells ────────────────────────────────────────────────────────────
+// All in A minor pentatonic, the key the music is in, so a spell cast over
+// the score belongs to it.
+
+/** Lantern Thread: a line drawn out of the flame, rising, then a glint at its end. */
+function spellThread() {
+  const out = sfxBuffer(1.1);
+  sweep(out, { start: 0, duration: 0.8, from: hz('E5'), to: hz('B5'), gain: 0.2, env: [0.02, 0.2, 0.6, 0.35], tremolo: 14 });
+  sweep(out, { start: 0.04, duration: 0.75, from: hz('E6'), to: hz('B6'), gain: 0.06, env: [0.05, 0.2, 0.5, 0.3] });
+  note(out, { start: 0.62, duration: 0.45, frequency: hz('B5'), gain: 0.14, env: [0.003, 0.2, 0.1, 0.2] });
+  note(out, { start: 0.68, duration: 0.4, frequency: hz('E6'), gain: 0.1, env: [0.003, 0.18, 0.1, 0.18] });
+  noiseBurst(out, { start: 0, duration: 0.6, gain: 0.04, lowpass: 0.6, highpass: 0.95 });
+  return normalise(out, 0.45);
+}
+
+/** Featherstep: a breath of air under her, and a small bell going up. */
+function spellFeather() {
+  const out = sfxBuffer(1.1);
+  // Air swelling and dying: noise through a filter that opens then closes.
+  const total = Math.floor(0.9 * SAMPLE_RATE);
+  let lp = 0;
+  for (let i = 0; i < total; i++) {
+    const t = i / total;
+    const swell = Math.sin(Math.PI * t);
+    lp += (Math.random() * 2 - 1 - lp) * (0.04 + 0.2 * swell);
+    out[i] += lp * 0.35 * swell * swell;
+  }
+  note(out, { start: 0.12, duration: 0.6, frequency: hz('A5'), gain: 0.12, env: [0.004, 0.25, 0.15, 0.3] });
+  note(out, { start: 0.24, duration: 0.7, frequency: hz('E6'), gain: 0.1, env: [0.004, 0.3, 0.12, 0.35] });
+  return normalise(out, 0.42);
+}
+
+/** Meadow Wake: flowers opening one after another, over something warm. */
+function spellMeadow() {
+  const out = sfxBuffer(1.6);
+  ['A4', 'C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'E6'].forEach((pitch, index) => {
+    note(out, {
+      start: 0.05 + index * 0.075,
+      duration: 0.5,
+      frequency: hz(pitch),
+      gain: 0.16,
+      wave: 'triangle',
+      env: [0.003, 0.16, 0.08, 0.22],
+    });
+  });
+  for (const pitch of ['A3', 'E4']) {
+    note(out, { start: 0, duration: 1.5, frequency: hz(pitch), gain: 0.1, wave: 'triangle', detune: 0.004, env: [0.25, 0.4, 0.5, 0.7] });
+  }
+  return normalise(out, 0.48);
+}
+
+/** Firefly Call: a hum, and sparks going off here and there. */
+function spellFireflies() {
+  const out = sfxBuffer(1.4);
+  note(out, { start: 0, duration: 1.2, frequency: hz('A4'), gain: 0.05, env: [0.15, 0.3, 0.6, 0.5], vibrato: 0.01 });
+  const sparks = ['E6', 'G6', 'A6', 'C7', 'E6', 'A6', 'G6', 'D7', 'C7'];
+  sparks.forEach((pitch, index) => {
+    note(out, {
+      start: 0.05 + index * 0.11 + Math.random() * 0.05,
+      duration: 0.22,
+      frequency: hz(pitch),
+      gain: 0.09 + Math.random() * 0.05,
+      env: [0.002, 0.08, 0.05, 0.1],
+    });
+  });
+  return normalise(out, 0.4);
+}
+
+/** Sky Lantern: the paper catching, and a warm chord as it lifts. */
+function spellLantern() {
+  const out = sfxBuffer(1.9);
+  noiseBurst(out, { start: 0, duration: 0.3, gain: 0.35, lowpass: 0.05 });
+  note(out, { start: 0, duration: 0.25, frequency: 110, gain: 0.18, env: [0.01, 0.12, 0.1, 0.1] });
+  ['A3', 'E4', 'A4', 'C5'].forEach((pitch, index) => {
+    note(out, {
+      start: 0.18 + index * 0.09,
+      duration: 1.6 - index * 0.09,
+      frequency: hz(pitch),
+      gain: 0.15,
+      wave: 'triangle',
+      detune: 0.004,
+      env: [0.22, 0.4, 0.45, 0.8],
+    });
+  });
+  return normalise(out, 0.5);
+}
+
 function uiTick(frequency, seconds, wave = 'sine') {
   const out = sfxBuffer(seconds);
   note(out, {
@@ -542,6 +647,11 @@ const SFX = {
   sfx_ui_click: () => uiTick(660, 0.09),
   sfx_ui_hover: () => uiTick(880, 0.05),
   sfx_ui_back: () => uiTick(440, 0.11, 'triangle'),
+  sfx_spell_thread: spellThread,
+  sfx_spell_feather: spellFeather,
+  sfx_spell_meadow: spellMeadow,
+  sfx_spell_fireflies: spellFireflies,
+  sfx_spell_lantern: spellLantern,
 };
 
 function encode(wavPath, outBase) {
@@ -553,7 +663,12 @@ function encode(wavPath, outBase) {
 }
 
 function main() {
-  const outDir = process.argv[2] ?? 'public/assets/audio';
+  // `--only=<prefix>` makes just the sounds whose names start with it. The
+  // noise is random, so a full run rewrites every file even where nothing
+  // changed; use this to add sounds without churning the rest.
+  const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length) ?? null;
+  const wanted = (name) => only === null || name.startsWith(only);
+  const outDir = process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'public/assets/audio';
   const musicDir = join(outDir, 'music');
   const sfxDir = join(outDir, 'sfx');
   const ambDir = join(outDir, 'ambience');
@@ -564,6 +679,7 @@ function main() {
   console.log(`tempo ${BPM} BPM · loop ${LOOP_SECONDS.toFixed(1)}s · A minor`);
 
   for (const [name, generate] of Object.entries(MUSIC)) {
+    if (!wanted(name)) continue;
     const wav = join(tmpDir, `${name}.wav`);
     writeFileSync(wav, toWav(generate()));
     encode(wav, join(musicDir, name));
@@ -571,6 +687,7 @@ function main() {
   }
 
   for (const [name, generate] of Object.entries(SFX)) {
+    if (!wanted(name)) continue;
     const wav = join(tmpDir, `${name}.wav`);
     writeFileSync(wav, toWav(generate()));
     encode(wav, join(sfxDir, name));
@@ -578,6 +695,7 @@ function main() {
   }
 
   for (const [name, generate] of Object.entries(AMBIENCE)) {
+    if (!wanted(name)) continue;
     const wav = join(tmpDir, `${name}.wav`);
     writeFileSync(wav, toWav(generate()));
     encode(wav, join(ambDir, name));

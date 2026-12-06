@@ -35,9 +35,9 @@ const GLYPHS: Record<DeviceKind, Record<'interact' | 'camera' | 'journal', strin
 
 /** The spell bar's keys, per device, slot by slot. */
 const SPELL_GLYPHS: Record<DeviceKind, readonly string[]> = {
-  keyboard: ['1', '2', '3'],
-  gamepad: ['◀', '▲', '▶'],
-  touch: ['', '', ''],
+  keyboard: ['1', '2', '3', '4', '5'],
+  gamepad: ['◀', '▲', '▶', '▼', 'RB'],
+  touch: ['', '', '', '', ''],
 };
 
 /** What to say when a spell does not go off. Silence for the rest. */
@@ -45,6 +45,7 @@ const FIZZLES: Record<string, string> = {
   nowhere: 'Nobody is waiting. The thread has nowhere to go.',
   heavy: 'Too heavy to float with this parcel.',
   unknown: 'She has not learned that one yet.',
+  nothing: 'Nothing is lost near here.',
 };
 
 /**
@@ -470,7 +471,7 @@ export class Hud {
     const items =
       this.device === 'gamepad'
         ? [this.key('L', 'Move'), this.key('R', 'Look'), this.key('A', 'Jump'), this.key(g.interact, 'Talk'), this.key(g.camera, 'Camera'), this.key(g.journal, 'Journal'), this.key('D-pad', 'Spells')]
-        : [this.key('WASD', 'Move'), this.key('Shift', 'Walk'), this.key('Space', 'Jump'), this.key(g.interact, 'Talk'), this.key(g.camera, 'Camera'), this.key(g.journal, 'Journal'), this.key('1–3', 'Spells')];
+        : [this.key('WASD', 'Move'), this.key('Shift', 'Walk'), this.key('Space', 'Jump'), this.key(g.interact, 'Talk'), this.key(g.camera, 'Camera'), this.key(g.journal, 'Journal'), this.key('1–5', 'Spells')];
     this.controls.replaceChildren(...items);
   }
 

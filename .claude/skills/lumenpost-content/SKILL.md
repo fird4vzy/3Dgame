@@ -23,7 +23,7 @@ Stamps, keepsakes, postcards, timed courses, small talk and ranks are `src/data/
 
 ## Spells
 
-The three spells are `SPELLS` in `src/data/spells.ts`: name, seal, card text, cool-down, duration, and `learnedAfter` (deliveries finished before she knows it — keep each below the number of contracts; a test checks it). Names, looks and rules are the game's own; take a mood from other fantasy, never a named spell. A fourth spell is not data alone: it needs an input slot (`spell4` in `engine/input/actions.ts`), a case in `game/world/spells/SpellEffects.ts`, and a glyph in the HUD's `SPELL_GLYPHS`. See `docs/32`.
+The five spells are `SPELLS` in `src/data/spells.ts`: name, seal, card text, cool-down, duration, and `learnedAfter` (deliveries finished before she knows it — never more than the number of contracts; the Sky Lantern is learned with the last one; a test checks both). Names, looks and rules are the game's own; take a mood from other fantasy, never a named spell. A sixth spell is not data alone: it needs an input slot (`spell6` in `engine/input/actions.ts`, a key and a pad button), a case in `game/world/spells/SpellEffects.ts`, a glyph in the HUD's `SPELL_GLYPHS`, a sound (`tools/generate-audio.mjs --only=sfx_spell_<id>`, then the manifest), and room on a phone (five seals just fit between the stick and the camera button). See `docs/32`.
 
 ## Verify
 

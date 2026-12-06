@@ -2,7 +2,7 @@ import type { EventBus } from '@core/events/EventBus';
 import { SPELLS, spellById, type SpellId } from '../../data/spells';
 
 /** Why a spell did not go off. */
-export type SpellRefusal = 'unknown' | 'cooling' | 'busy' | 'heavy' | 'nowhere';
+export type SpellRefusal = 'unknown' | 'cooling' | 'busy' | 'heavy' | 'nowhere' | 'nothing';
 
 /** One slot of the spell bar. */
 export interface SpellSlot {

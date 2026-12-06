@@ -374,6 +374,18 @@ export class Activities {
     return this.courses.get(run.def.id)?.gates[run.next]?.position ?? null;
   }
 
+  /** Every keepsake not yet found and every stamp not yet taken, compass or no compass. */
+  hiddenFinds(): THREE.Vector3[] {
+    const finds: THREE.Vector3[] = [];
+    for (const [id, entry] of this.souvenirs) {
+      if (!this.world.journal.has('souvenir', id)) finds.push(entry.position);
+    }
+    for (const [id, entry] of this.stamps) {
+      if (!this.world.journal.has('stamp', id)) finds.push(entry.position);
+    }
+    return finds;
+  }
+
   /** Markers for the dial. Keepsakes only once she has the compass for them. */
   markers(showFinds: boolean): MinimapMarker[] {
     const markers: MinimapMarker[] = [];

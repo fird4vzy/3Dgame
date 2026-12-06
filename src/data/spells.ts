@@ -7,7 +7,7 @@
  * the first deliveries, so the count of finished contracts already in the save
  * is all that has to be stored.
  */
-export type SpellId = 'thread' | 'feather' | 'meadow';
+export type SpellId = 'thread' | 'feather' | 'meadow' | 'fireflies' | 'lantern';
 
 export interface SpellDef {
   id: SpellId;
@@ -57,6 +57,27 @@ export const SPELLS: readonly SpellDef[] = [
     cooldown: 2.5,
     duration: 0,
   },
+  {
+    id: 'fireflies',
+    name: 'Firefly Call',
+    seal: '蛍',
+    note: 'Fireflies go out from the lantern to whatever is lost nearby, and wait there until it is found.',
+    from: 'Taught at the third door.',
+    learnedAfter: 3,
+    cooldown: 4,
+    duration: 22,
+  },
+  {
+    id: 'lantern',
+    name: 'Sky Lantern',
+    seal: '灯',
+    note: 'A paper lantern, let go to the sky. For the festival, and for no reason at all.',
+    from: 'Given with the last parcel.',
+    // Learned when the story is over: it is the festival's, and hers after it.
+    learnedAfter: 5,
+    cooldown: 1.2,
+    duration: 0,
+  },
 ];
 
 export function spellById(id: SpellId): SpellDef {
@@ -75,6 +96,37 @@ export const FEATHER = {
   maxFall: 3.2,
   /** Air steering multiplier: a feather drifts where it is pushed. */
   airControl: 1.8,
+} as const;
+
+/** How Firefly Call looks for what is lost. */
+export const FIREFLIES = {
+  /** Metres, as the crow flies, within which a lost thing is found. */
+  reach: 40,
+  /** Lost things one cast goes to, nearest first. */
+  targets: 5,
+  /** Fireflies sent to each. */
+  perTarget: 9,
+  /** Their speed out, metres a second. */
+  speed: 7,
+} as const;
+
+/**
+ * How a sky lantern flies: more away than up. The camera's frame reaches
+ * about twenty degrees over the horizon; rising straight up a lantern left
+ * it in ten seconds, and climbing at 37 degrees it never came into it at all.
+ * At 23 degrees the curve of the planet brings it down into the top of the
+ * picture within seconds and carries it on down toward the mountain, where
+ * it goes over the horizon about half a minute after it was let go.
+ */
+export const LANTERN = {
+  /** Metres a second it rises, once the flame has the air warm. */
+  rise: 0.5,
+  /** Metres a second it drifts toward the mountain. */
+  drift: 1.2,
+  /** Seconds aloft: until it is over the horizon. */
+  life: 36,
+  /** Lanterns in the sky at once; the oldest goes out to make room. */
+  capacity: 40,
 } as const;
 
 /** How a meadow is sown. */

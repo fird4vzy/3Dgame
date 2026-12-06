@@ -257,6 +257,8 @@ export class PlanetScene implements IScene {
   /** Set by the shutter; the next drawn frame is developed into a postcard. */
   private developing: string | null = null;
   private festivalClock = 0;
+  /** Seconds until a resident lets the next sky lantern go. */
+  private festivalLanternClock = 3;
   private readonly talkTurn = new Map<string, number>();
 
   get isPhotoMode(): boolean {
@@ -293,6 +295,7 @@ export class PlanetScene implements IScene {
    */
   private updateFestival(dt: number): void {
     if (this.illuminationFraction < 0.999 || this.menuMode) return;
+    this.festivalLanterns(dt);
     this.festivalClock -= dt;
     if (this.festivalClock > 0) return;
     this.festivalClock = 0.7 + Math.random() * 1.6;
@@ -320,6 +323,24 @@ export class PlanetScene implements IScene {
       drag: 1.3,
     });
     this.bus.emit('festival:burst', { x: origin.x, y: origin.y, z: origin.z });
+  }
+
+  /**
+   * The residents' own sky lanterns: every few seconds someone within sight
+   * of her lets one go, so the sky over the festival fills whether she casts
+   * or not, and hers join theirs.
+   */
+  private festivalLanterns(dt: number): void {
+    this.festivalLanternClock -= dt;
+    if (this.festivalLanternClock > 0) return;
+    this.festivalLanternClock = 3.5 + Math.random() * 4;
+    const near = [...this.npcObjects.values()].filter(
+      (npc) => npc.position.distanceTo(this.player.object3D.position) < 45,
+    );
+    const resident = near[Math.floor(Math.random() * near.length)];
+    if (!resident) return;
+    _emitUp.copy(resident.position).normalize();
+    this.spellEffects.releaseLantern(_emitPos.copy(resident.position).addScaledVector(_emitUp, 1.3));
   }
 
   async onEnter(): Promise<void> {
@@ -571,7 +592,7 @@ export class PlanetScene implements IScene {
       if (this.input.wasPressed('camera')) this.setPhotoMode(!this.photoMode);
       if (this.input.wasPressed('journal')) this.bus.emit('ui:requestJournal');
       if (this.input.wasPressed('pause')) this.bus.emit('ui:requestPause');
-      for (const [index, action] of (['spell1', 'spell2', 'spell3'] as const).entries()) {
+      for (const [index, action] of (['spell1', 'spell2', 'spell3', 'spell4', 'spell5'] as const).entries()) {
         if (!this.input.wasPressed(action)) continue;
         this.input.consume(action);
         const id = SpellEffects.slot(index);
@@ -639,7 +660,9 @@ export class PlanetScene implements IScene {
           this.playOneShot('handoff', 1.1);
         }
       },
-      camera: () => this.renderer.camera.position,
+      camera: () => this.renderer.camera,
+      hiddenFinds: () => [...this.shards.uncollectedPositions(), ...this.activities.hiddenFinds()],
+      mountain: () => this.environment.landmarkDirection,
     });
     this.bus.on('ui:requestCast', ({ id }) => this.castSpell(id as SpellId));
   }
