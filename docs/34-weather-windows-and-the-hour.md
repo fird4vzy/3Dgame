@@ -160,6 +160,8 @@ until the golden hour arrives, then 2.6 s more for the first fireworks.
 
 ## Still open
 
+Puddles and roofs are done in [docs/35](35-rain-on-the-ground.md).
+
 - Puddles and wet surfaces: the ground does not shine when wet (the state
   is there: `weather.state.wet`).
 - Rain falls through roofs; there is no occlusion.

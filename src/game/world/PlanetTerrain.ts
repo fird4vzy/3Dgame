@@ -149,12 +149,23 @@ export class PlanetTerrain {
     // noise do that for no texture memory at all.
     material.onBeforeCompile = (shader) => {
       applyAtmosphere(shader);
+      Object.assign(shader.uniforms, this.wetUniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainPos;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTerrainPos = position;');
+        .replace(
+          '#include <common>',
+          '#include <common>\nattribute float grass;\nvarying vec3 vTerrainPos;\nvarying float vTerrainGrass;\nvarying float vTerrainFlat;',
+        )
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvTerrainPos = position;\nvTerrainGrass = grass;\nvTerrainFlat = dot(normalize(objectNormal), normalize(position));',
+        );
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
 varying vec3 vTerrainPos;
+varying float vTerrainGrass;
+varying float vTerrainFlat;
+uniform float uTerrainWet;
+uniform vec3 uPuddleSky;
 ${VALUE_NOISE_GLSL}`)
         .replace(
           '#include <color_fragment>',
@@ -167,7 +178,48 @@ ${VALUE_NOISE_GLSL}`)
             diffuseColor.rgb,
             diffuseColor.rgb * vec3(1.12, 1.04, 0.8),
             smoothstep(0.5, 0.85, tBroad) * 0.55
-          );`,
+          );
+          // Wet (docs/35): the ground darker, and on flat bare ground —
+          // tracks, sand, the yards — puddles, which are dark water with the
+          // sky in them.
+          float tPuddle = 0.0;
+          if (uTerrainWet > 0.001) {
+            diffuseColor.rgb *= 1.0 - 0.24 * uTerrainWet;
+            float tBare = 1.0 - smoothstep(0.25, 0.6, vTerrainGrass);
+            float tFlat = smoothstep(0.985, 0.996, vTerrainFlat);
+            float tBlob = smoothstep(0.54, 0.6, valueNoise3(vTerrainPos * 0.85 + 3.0) + (tFine - 0.5) * 0.08);
+            tPuddle = tBare * tFlat * tBlob * smoothstep(0.3, 0.8, uTerrainWet);
+            diffuseColor.rgb *= 1.0 - 0.7 * tPuddle;
+          }`,
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+          if (tPuddle > 0.001) {
+            // The sky, mirrored, and sharp glints of the lights in the water.
+            reflectedLight.indirectDiffuse += uPuddleSky * tPuddle * 0.9;
+            vec3 tGlint = vec3(0.0);
+            #if NUM_POINT_LIGHTS > 0
+            #pragma unroll_loop_start
+            for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+              {
+                vec3 toLight = pointLights[ i ].position - geometryPosition;
+                float far = length( toLight );
+                vec3 halfway = normalize( toLight / max( far, 1e-3 ) + geometryViewDir );
+                float shine = pow( max( dot( geometryNormal, halfway ), 0.0 ), 90.0 );
+                tGlint += pointLights[ i ].color * shine * getDistanceAttenuation( far, pointLights[ i ].distance, pointLights[ i ].decay );
+              }
+            }
+            #pragma unroll_loop_end
+            #endif
+            #if NUM_DIR_LIGHTS > 0
+            {
+              vec3 halfway = normalize( directionalLights[ 0 ].direction + geometryViewDir );
+              tGlint += directionalLights[ 0 ].color * pow( max( dot( geometryNormal, halfway ), 0.0 ), 160.0 ) * 0.6;
+            }
+            #endif
+            reflectedLight.directDiffuse += tGlint * tPuddle * 4.0;
+          }`,
         );
     };
 
@@ -294,6 +346,12 @@ vec3 waveGradient(vec3 p) {
 
   /** Shared with the water shader; advanced by `update`. */
   private readonly waterTime = { value: 0 };
+
+  /** How wet the ground is, and the colour of the sky its puddles show (docs/35). */
+  readonly wetUniforms = {
+    uTerrainWet: { value: 0 },
+    uPuddleSky: { value: new THREE.Color() },
+  };
 
   /** Written by WaterReflection, read by the water shader. */
   readonly waterUniforms = {

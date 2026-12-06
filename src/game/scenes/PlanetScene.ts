@@ -62,7 +62,7 @@ import { createStarfield } from '@game/world/Skydome';
 import { Environment } from '@game/world/Environment';
 import { DayClock, FESTIVAL_HOUR, isFestivalNight, isLanternHour, starlight, sunDirection } from '@game/world/DayCycle';
 import { Weather } from '@game/world/Weather';
-import { Rain } from '@game/world/Rain';
+import { Rain, type Shelter } from '@game/world/Rain';
 import { WINDOWS, WindowGlow, windowsLit } from '@game/world/WindowGlow';
 import { HorizonInstances } from '@engine/render/HorizonInstances';
 import { LightPool } from '@engine/render/LightPool';
@@ -85,6 +85,13 @@ const _characterUp = new THREE.Vector3();
 const _camForward = new THREE.Vector3();
 const _tint = new THREE.Color();
 const _dialSun = new THREE.Vector3();
+/** Models with a roof to keep the rain off. */
+const SHELTERING = new Set(['machiya', 'noren', 'shrine']);
+const _shelterSize = new THREE.Vector3();
+const _shelterMatrix = new THREE.Matrix4();
+const _shelterPos = new THREE.Vector3();
+const _shelterQuat = new THREE.Quaternion();
+const _shelterScale = new THREE.Vector3();
 const _rainUp = new THREE.Vector3();
 const DUSK_TINT = new THREE.Color('#7f8aa8');
 const LIT_TINT = new THREE.Color('#ffffff');
@@ -160,6 +167,8 @@ export class PlanetScene implements IScene {
   /** Fair days, showers, mist before dawn (docs/34). */
   readonly weather = new Weather();
   private rain!: Rain;
+  /** Roofs the rain does not fall under: every house, as a disc over its footprint. */
+  private readonly shelters: Shelter[] = [];
   /** Houses whose painted windows light at night, and the district each belongs to. */
   private readonly windowGlows: Array<{ glow: WindowGlow; district: DistrictId }> = [];
   /** The spells in the world: the thread, the meadows, the light at her feet. */
@@ -810,6 +819,10 @@ export class PlanetScene implements IScene {
       dt,
     );
     this.updateRain(dt);
+    // The ground follows the rain, a little behind it, and its puddles show the sky.
+    const wet = this.terrain.wetUniforms;
+    wet.uTerrainWet.value = this.menuMode ? 0 : this.weather.state.wet;
+    wet.uPuddleSky.value.copy(this.environment.hazeColour).multiplyScalar(0.75);
     // Night is painted by the grade pass, or, on a tier without one, by
     // every material's fog chunk.
     const night = this.menuMode ? 0 : this.environment.night;
@@ -1750,6 +1763,7 @@ export class PlanetScene implements IScene {
     if (windows && district) {
       this.windowGlows.push({ glow: new WindowGlow(mesh.material as THREE.MeshToonMaterial, windows), district });
     }
+    if (SHELTERING.has(name)) this.addShelters(mesh);
 
     // Static from here on: only the copies over the horizon are drawn.
     mesh.userData.horizonCull = true;
@@ -1760,6 +1774,25 @@ export class PlanetScene implements IScene {
     // the camera, which is what stops the rig parking inside a torii.
     this.cameraOccluders.push(mesh);
     this.rig?.addOccluders([mesh]);
+  }
+
+  /**
+   * A house's roof, as the rain sees it: a disc a little inside its widest
+   * footprint, up to most of its height (the eaves, not the ridge).
+   */
+  private addShelters(mesh: THREE.InstancedMesh): void {
+    mesh.geometry.computeBoundingBox();
+    const size = mesh.geometry.boundingBox!.getSize(_shelterSize);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, _shelterMatrix);
+      _shelterMatrix.decompose(_shelterPos, _shelterQuat, _shelterScale);
+      this.shelters.push({
+        position: _shelterPos.clone(),
+        radius: 0.47 * Math.max(size.x, size.z) * _shelterScale.x,
+        top: 0.8 * size.y * _shelterScale.y,
+      });
+    }
+    this.rain.setShelters(this.shelters);
   }
 
   private syncCharacterAnimation(dt: number): void {

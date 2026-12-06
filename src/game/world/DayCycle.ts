@@ -200,6 +200,8 @@ interface Hurry {
  * keep when it does not turn.
  */
 export class DayClock {
+  /** How many times faster than the day's pace the hours go. For tools: a time-lapse. */
+  speed = 1;
   private value = START_HOUR;
   private turning = true;
   private still = STILL_HOUR;
@@ -270,7 +272,7 @@ export class DayClock {
       return;
     }
     if (this.turning) {
-      this.value = wrap(this.value + dt / secondsPerHour(this.value));
+      this.value = wrap(this.value + (dt * this.speed) / secondsPerHour(this.value));
     } else if (hoursAhead(this.value, this.still) > 1e-3 && hoursAhead(this.still, this.value) > 1e-3) {
       this.hurryTo(this.still);
     }

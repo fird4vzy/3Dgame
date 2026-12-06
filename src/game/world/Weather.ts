@@ -136,6 +136,16 @@ export class Weather {
     this.held = false;
   }
 
+  /**
+   * Bring a kind of weather in over the usual half hour and keep it for
+   * `hours`, then let the forecast go on from there. For tools: a film.
+   */
+  forecast(kind: WeatherKind, hours = 2): void {
+    this.held = false;
+    this.kind = kind;
+    this.left = hours;
+  }
+
   /** Advance to the clock's hour. Hours, not seconds: the weather keeps to the day. */
   update(hour: number): void {
     const last = this.lastHour ?? hour;

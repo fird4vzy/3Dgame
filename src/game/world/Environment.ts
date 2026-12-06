@@ -673,7 +673,7 @@ export class Environment {
     this.envIntensity = scalar('envIntensity');
     s.rainVeil = 0;
     s.mistVeil = 0;
-    if (weather) this.applyWeather(weather);
+    if (weather) this.applyWeather(weather, starlight(sunHeight));
 
     // The colour scattered toward the eye is the sun's colour at a strength
     // that reads as glow, not as a second sun. It outlasts the sun's direct
@@ -688,7 +688,7 @@ export class Environment {
    * draws a deck over the sky; rain darkens it further and thickens the air;
    * mist lies in the hollows and hides the far country, Fuji with it.
    */
-  private applyWeather(w: WeatherState): void {
+  private applyWeather(w: WeatherState, dark: number): void {
     const s = this.state;
     // An overcast sky is one even grey, as bright as the air is at this hour:
     // the gaps between clouds go the same grey as the clouds, or a rain sky
@@ -723,7 +723,9 @@ export class Environment {
     s.cloudCover = THREE.MathUtils.lerp(s.cloudCover, 0.97, w.cloud);
     s.glow *= 1 - 0.8 * w.cloud;
     this.sunIntensity *= 1 - 0.85 * w.cloud;
-    this.hemiIntensity *= 1 + 0.15 * w.cloud;
+    // By day the deck spreads the light about; at night it takes the moon's
+    // and the stars' away, and an overcast night is a dark one.
+    this.hemiIntensity *= (1 + 0.15 * w.cloud * (1 - dark)) * (1 - 0.32 * w.cloud * dark);
     this.hazeDensity *= 1 + 0.9 * w.mist + 0.7 * w.rain;
     this.mistDensity *= 1 + 2.6 * w.mist + 0.8 * w.rain;
     // The far country: rain and a heavy deck veil all of it, the summit too;

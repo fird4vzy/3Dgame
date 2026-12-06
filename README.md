@@ -92,9 +92,10 @@ data is authored in.
   HUD and in the save. Settings can hold it at day
 - **Weather** ([`docs/34`](docs/34-weather-windows-and-the-hour.md)): fair
   days, clouding over, a shower now and then with rain you can hear, mist in
-  the valley before dawn with Fuji standing over it. The first morning is
-  always fair and the festival's evenings are kept clear; Settings can switch
-  it off
+  the valley before dawn with Fuji standing over it, puddles on the paths
+  with the lamps in them, dry under the roofs. The first morning is always
+  fair and the festival's evenings are kept clear; Settings can switch it off
+  ([`docs/35`](docs/35-rain-on-the-ground.md))
 - **The festival**: the last delivery runs the day on to the golden hour, and
   every evening after that there are fireworks over the mountain and the
   residents let sky lanterns go
@@ -119,6 +120,7 @@ Lighting is judged in pictures, not numbers (dev server running):
 ```bash
 node tools/shoot-moods.mjs out/     # 6 views × 4 moods (dormant, awake, golden, night), with frame times
 node tools/shoot-day.mjs out/       # the same three views across a whole day, on one sheet (--weather=rain, --quality=low, --hud)
+node tools/film-day.mjs out/day.mp4 # a day at the Landing as a 48 s time-lapse, weather and all
 node tools/shoot-lagoon.mjs out/    # the water and its reflections
 node tools/shoot-world.mjs out/     # the original fixed viewpoints
 node tools/shoot-player.mjs out/    # the courier in the game: back, front, four moods, walk, run, lantern

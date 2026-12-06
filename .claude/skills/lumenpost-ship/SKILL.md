@@ -11,6 +11,8 @@ description: Finish a LUMENPOST change — full checks, playthrough screenshot, 
 npm run test:all      # typecheck + lint (incl. layer-boundary rules) + unit + build
 ```
 
+On this Windows machine run it from PowerShell. From Git Bash, `vite build` inside the chain can fail with `[vite:html-inline-proxy] ... No matching HTML proxy module found` — Vite is loaded from a `c:/` path and looks for `C:/`. It is the drive letter's case, not the code: the same chain passes from PowerShell, and `npm run build` alone passes from either.
+
 Layer rule enforced by ESLint: `core/` imports nothing (not even three), `engine/` never imports `game/` or `ui/`. Fix the dependency direction, don't silence the rule.
 
 If the change is visible or touches movement/quests (dev server running):
