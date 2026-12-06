@@ -12,7 +12,11 @@ export type ButtonAction =
   /** Raise or lower the postcard camera. */
   | 'camera'
   /** Open the courier's journal. */
-  | 'journal';
+  | 'journal'
+  /** The three slots of the spell bar. */
+  | 'spell1'
+  | 'spell2'
+  | 'spell3';
 
 export interface Vec2 {
   x: number;
@@ -27,6 +31,9 @@ export const DEFAULT_KEY_BINDINGS: Record<ButtonAction, string[]> = {
   pause: ['Escape'],
   camera: ['KeyC'],
   journal: ['Tab', 'KeyJ'],
+  spell1: ['Digit1', 'Numpad1'],
+  spell2: ['Digit2', 'Numpad2'],
+  spell3: ['Digit3', 'Numpad3'],
 };
 
 export const MOVE_KEYS = {

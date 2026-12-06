@@ -147,6 +147,23 @@ export class SoundBoard {
       void total;
     });
 
+    // Spells have no samples of their own yet; each is voiced from the chimes
+    // there are, so the three are told apart by ear (docs/31 lists real ones).
+    this.bus.on('spell:cast', ({ id }) => {
+      if (id === 'thread') {
+        this.play('sfx_shard_collect', { volume: 0.38, pitchVariation: 1, priority: 2 });
+      } else if (id === 'feather') {
+        this.play('sfx_jump', { volume: 0.4, pitchVariation: 1, priority: 2 });
+        this.play('sfx_shard_collect', { volume: 0.2, pitchVariation: 3, priority: 1 });
+      } else {
+        this.play('sfx_parcel_pickup', { volume: 0.42, pitchVariation: 1, priority: 2 });
+        this.play('sfx_shard_collect', { volume: 0.24, pitchVariation: 2, priority: 1 });
+      }
+    });
+    this.bus.on('spell:fizzled', ({ reason }) => {
+      if (reason !== 'cooling') this.play('sfx_ui_back', { bus: 'ui', volume: 0.3 });
+    });
+
     this.bus.on('dialogue:line', () => {
       this.play('sfx_ui_hover', { bus: 'voice', volume: 0.22, pitchVariation: 3, priority: 0 });
     });

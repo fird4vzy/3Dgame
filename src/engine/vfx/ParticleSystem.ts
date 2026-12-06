@@ -64,7 +64,15 @@ export class ParticleSystem {
       map: softDotTexture(),
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      // Added light, with the frame's alpha left alone: grass writes a zero
+      // there so the ink does not outline it (InkEffect's NO_INK), and plain
+      // additive blending overwrote it, outlining every blade under a mote.
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
       // Colour comes from the instance attribute, not the material, so one
       // system serves every emitter regardless of palette.
       vertexColors: true,

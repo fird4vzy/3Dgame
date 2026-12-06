@@ -44,6 +44,9 @@ export class InputManager {
     pause: makeButton(),
     camera: makeButton(),
     journal: makeButton(),
+    spell1: makeButton(),
+    spell2: makeButton(),
+    spell3: makeButton(),
   };
 
   private readonly keysDown = new Set<string>();
@@ -340,12 +343,15 @@ export class InputManager {
 
     const pressed = (i: number) => pad.buttons[i]?.pressed ?? false;
     const anyInput =
-      move.x !== 0 || move.y !== 0 || look.x !== 0 || look.y !== 0 || pressed(0) || pressed(9);
+      move.x !== 0 || move.y !== 0 || look.x !== 0 || look.y !== 0 || pressed(0) || pressed(9) || pressed(12) || pressed(14) || pressed(15);
     if (anyInput) this.setDevice('gamepad');
 
     this.syncHeld('jump', pressed(0));
     this.syncHeld('interact', pressed(2));
-    this.syncHeld('emote', pressed(12));
+    // The d-pad is the spell bar: left, up, right, as the slots are laid out.
+    this.syncHeld('spell1', pressed(14));
+    this.syncHeld('spell2', pressed(12));
+    this.syncHeld('spell3', pressed(15));
     this.syncHeld('pause', pressed(9));
     this.syncHeld('camera', pressed(3));
     this.syncHeld('journal', pressed(8));

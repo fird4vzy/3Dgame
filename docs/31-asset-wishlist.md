@@ -19,6 +19,8 @@ Naming follows what is there: `public/assets/models/<name>.glb`, then
 | A display face with Cyrillic and kana | Fredoka is Latin only | WOFF2 | — | No; OFL licence |
 | Music, 6 stems | Synthesised by `tools/generate-audio.mjs` | OGG and M4A | 96 BPM, A minor, exactly 20 s each | With care |
 | Sounds: shutter, stamp, bell, firework | The new actions are silent | OGG and M4A | mono, under 2 s | Yes |
+| Sounds: the three spells (a thread spun out, going light, a meadow opening) | They borrow other chimes now (`audio/SoundBoard.ts`) | OGG and M4A, ids `sfx_spell_thread`, `sfx_spell_feather`, `sfx_spell_meadow` | mono, under 2 s | Yes |
+| A cast clip for the courier | She borrows the wave (`handoff`) | Meshy animation, retargeted like the others (docs/27) | under 1.5 s | Yes |
 
 Concept images should be one object, three-quarter view from slightly above,
 plain white background, no ground and no shadow — the white is what the 3D

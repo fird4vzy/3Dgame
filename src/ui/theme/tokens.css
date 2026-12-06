@@ -790,7 +790,8 @@
 .lp-found {
   position: absolute;
   left: 50%;
-  bottom: calc(110px + env(safe-area-inset-bottom));
+  /* Clear of the spell bar and its key badges. */
+  bottom: calc(126px + env(safe-area-inset-bottom));
   transform: translate(-50%, 16px) rotate(-1deg);
   display: flex;
   align-items: center;
@@ -861,6 +862,184 @@
 @media (max-width: 760px), (pointer: coarse) {
   .lp-controls {
     display: none;
+  }
+}
+
+/* Spell bar: three seals in a row above the controls strip. */
+.lp-spells {
+  position: absolute;
+  left: 50%;
+  bottom: calc(56px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  transition: opacity var(--lp-slow) var(--lp-ease);
+}
+.lp-spells[data-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+.lp-spell {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  background: var(--lp-paper);
+  border: 2.5px solid var(--lp-ink);
+  border-radius: var(--lp-radius-sm);
+  box-shadow: var(--lp-lift-small);
+  color: var(--lp-seal);
+  font: inherit;
+  pointer-events: auto;
+  cursor: pointer;
+  transform: rotate(-2deg);
+  transition:
+    opacity var(--lp-slow) var(--lp-ease),
+    box-shadow var(--lp-fast) ease,
+    border-color var(--lp-fast) ease;
+}
+.lp-spell:nth-child(2) {
+  transform: rotate(1.5deg);
+}
+.lp-spell:nth-child(3) {
+  transform: rotate(-1deg);
+}
+/* Cooling: ink wiped back off the seal, clockwise, as it comes ready. */
+.lp-spell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(rgba(34, 28, 43, 0.42) calc(var(--lp-cool, 0) * 360deg), transparent 0);
+  pointer-events: none;
+}
+/* Holding: a lantern-gold bar burning down along the bottom. */
+.lp-spell::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  height: 4px;
+  width: calc((100% - 6px) * var(--lp-hold, 0));
+  background: var(--lp-lumen);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.lp-spell[data-active="true"] {
+  border-color: var(--lp-lumen);
+  box-shadow:
+    var(--lp-lift-small),
+    0 0 14px 2px rgba(255, 196, 92, 0.75);
+}
+.lp-spell[data-known="false"] {
+  opacity: 0.32;
+  border-style: dashed;
+  box-shadow: none;
+  cursor: default;
+}
+.lp-spell[data-known="false"] .lp-spell-seal {
+  color: var(--lp-ink-faint);
+}
+.lp-spell-seal {
+  font-family: var(--lp-font-seal);
+  font-weight: 700;
+  font-size: 1.45rem;
+  line-height: 1;
+}
+.lp-spell-key[hidden] {
+  display: none;
+}
+.lp-spell-key {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  background: var(--lp-ink);
+  color: var(--lp-paper);
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+.lp-spell-name {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  background: var(--lp-ink);
+  color: var(--lp-paper);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--lp-fast) ease;
+}
+.lp-spell:hover .lp-spell-name,
+.lp-spell--cast .lp-spell-name {
+  opacity: 1;
+}
+.lp-spell--cast {
+  animation: lp-spell-cast 520ms var(--lp-pop);
+}
+@keyframes lp-spell-cast {
+  0% {
+    background: var(--lp-lumen-bright);
+    scale: 1.18;
+  }
+  100% {
+    background: var(--lp-paper);
+    scale: 1;
+  }
+}
+.lp-spell-note {
+  position: absolute;
+  left: 50%;
+  bottom: calc(124px + env(safe-area-inset-bottom));
+  transform: translate(-50%, 8px) rotate(-0.6deg);
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  transition:
+    opacity var(--lp-fast) ease,
+    transform var(--lp-slow) var(--lp-pop);
+}
+.lp-spell-note[data-shown="true"] {
+  opacity: 1;
+  transform: translate(-50%, 0) rotate(-0.6deg);
+}
+/*
+ * On a phone the corners belong to the thumbs: the stick's ring bottom left,
+ * the buttons and the dial bottom right. The seals sit between, just right
+ * of the stick, where a left thumb reaches them without letting go of it.
+ */
+@media (pointer: coarse) {
+  .lp-spells {
+    left: calc(148px + env(safe-area-inset-left));
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    transform: none;
+    gap: 12px;
+  }
+  .lp-spell {
+    width: 52px;
+    height: 52px;
+  }
+  .lp-spell-note {
+    left: calc(148px + env(safe-area-inset-left));
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    transform: translateY(8px) rotate(-0.6deg);
+  }
+  .lp-spell-note[data-shown="true"] {
+    transform: rotate(-0.6deg);
   }
 }
 

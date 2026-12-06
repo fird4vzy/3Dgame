@@ -41,6 +41,9 @@ import { IlluminationSystem } from '@game/systems/IlluminationSystem';
 import { DeliverySystem } from '@game/systems/DeliverySystem';
 import { ShardSystem } from '@game/systems/ShardSystem';
 import { JournalSystem } from '@game/systems/JournalSystem';
+import { SpellSystem } from '@game/systems/SpellSystem';
+import { SpellEffects } from '@game/world/spells/SpellEffects';
+import type { SpellId } from '../../data/spells';
 import { Activities } from '@game/world/Activities';
 import type { JournalData } from '@engine/save/schema';
 import { SMALL_TALK } from '../../data/activities';
@@ -144,6 +147,9 @@ export class PlanetScene implements IScene {
   readonly dialogue: DialogueSystem;
   readonly shards: ShardSystem;
   readonly journal: JournalSystem;
+  readonly spells: SpellSystem;
+  /** The spells in the world: the thread, the meadows, the light at her feet. */
+  spellEffects!: SpellEffects;
   activities!: Activities;
   readonly particles = new ParticleSystem(900);
   illumination!: IlluminationSystem;
@@ -243,6 +249,7 @@ export class PlanetScene implements IScene {
     this.shards = new ShardSystem(bus);
     this.journal = new JournalSystem(bus);
     this.journal.deliveryTotal = CONTRACTS.length;
+    this.spells = new SpellSystem(bus);
   }
 
   /** Looking through the postcard camera. */
@@ -371,7 +378,11 @@ export class PlanetScene implements IScene {
     this.bus.on('cat:petted', ({ index, friend }) => {
       if (friend) this.journal.add('cat', String(index));
     });
-    this.bus.on('delivery:completed', () => this.journal.setDeliveries(this.quests.completedCount));
+    this.bus.on('delivery:completed', () => {
+      this.journal.setDeliveries(this.quests.completedCount);
+      this.spells.setDeliveries(this.quests.completedCount);
+    });
+    this.buildSpells();
     this.bus.on('dialogue:started', () => this.setPhotoMode(false));
 
     this.rig.addOccluders(this.cameraOccluders);
@@ -414,6 +425,7 @@ export class PlanetScene implements IScene {
     this.illumination.restore(progress.litDistricts);
     this.shards.restore(progress.collectedShards);
     this.journal.restore(progress.journal, progress.completedContracts.length);
+    this.spells.setDeliveries(progress.completedContracts.length, false);
     this.activities.refresh();
     this.refreshNpcPrompts();
   }
@@ -430,6 +442,8 @@ export class PlanetScene implements IScene {
     this.illumination.reset();
     this.shards.reset();
     this.journal.reset();
+    this.spells.reset();
+    this.spellEffects.reset();
     this.activities.reset();
     this.setPhotoMode(false);
     this.talkTurn.clear();
@@ -557,6 +571,12 @@ export class PlanetScene implements IScene {
       if (this.input.wasPressed('camera')) this.setPhotoMode(!this.photoMode);
       if (this.input.wasPressed('journal')) this.bus.emit('ui:requestJournal');
       if (this.input.wasPressed('pause')) this.bus.emit('ui:requestPause');
+      for (const [index, action] of (['spell1', 'spell2', 'spell3'] as const).entries()) {
+        if (!this.input.wasPressed(action)) continue;
+        this.input.consume(action);
+        const id = SpellEffects.slot(index);
+        if (id) this.castSpell(id);
+      }
 
       if (this.input.wasPressed('interact')) {
         this.input.consume('interact');
@@ -564,6 +584,64 @@ export class PlanetScene implements IScene {
         else this.interaction.activate();
       }
     }
+  }
+
+  /**
+   * Cast a spell, if she can. Ignored while the game is not hers to play —
+   * on the menu, paused, or mid-conversation.
+   */
+  castSpell(id: SpellId): void {
+    if (this.paused || this.menuMode || this.playerLocked) return;
+    this.spellEffects.cast(id);
+  }
+
+  /** Where the thread goes: whoever is waiting, else the nearest lost shard. */
+  private threadTarget(out: THREE.Vector3): THREE.Vector3 | null {
+    const objective = this.objectiveTarget;
+    if (objective) {
+      out.copy(objective.position);
+      // A person's chest; a course lantern's flame.
+      return out.addScaledVector(_emitUp.copy(out).normalize(), objective.kind === 'course' ? 0.6 : 1.25);
+    }
+    const from = this.player.object3D.position;
+    let best = Infinity;
+    for (const shard of this.shards.uncollectedPositions()) {
+      const distance = shard.distanceToSquared(from);
+      if (distance < best) {
+        best = distance;
+        out.copy(shard);
+      }
+    }
+    return best < Infinity ? out : null;
+  }
+
+  private buildSpells(): void {
+    this.spellEffects = new SpellEffects({
+      scene: this.world.scene,
+      bus: this.bus,
+      collision: this.collision,
+      particles: this.particles,
+      spells: this.spells,
+      hand: (out) => {
+        if (this.parcelVisual) return this.parcelVisual.group.getWorldPosition(out);
+        const hand = this.character?.getSocket('hand_R');
+        if (hand) return hand.getWorldPosition(out);
+        const feet = this.controller.smoothedPosition;
+        return out.copy(feet).addScaledVector(_emitUp.copy(feet).normalize(), 1.05);
+      },
+      feet: () => this.controller.smoothedPosition,
+      grounded: () => this.controller.grounded,
+      threadTarget: (out) => this.threadTarget(out),
+      carryingHeavy: () => this.carriedWeight === 'heavy',
+      busy: () => this.photoMode || this.dialogue.isActive,
+      gesture: () => {
+        if (this.controller.state === 'idle' && !this.glide.isGliding && !this.parcelVisual) {
+          this.playOneShot('handoff', 1.1);
+        }
+      },
+      camera: () => this.renderer.camera.position,
+    });
+    this.bus.on('ui:requestCast', ({ id }) => this.castSpell(id as SpellId));
   }
 
   /** Take the picture the viewfinder is showing. */
@@ -582,6 +660,10 @@ export class PlanetScene implements IScene {
     this.shards.update(dt, this.player.object3D.position);
     this.syncCharacterAnimation(dt);
     this.activities.update(dt, this.controller.smoothedPosition);
+    if (!this.menuMode) {
+      this.spells.tick(dt);
+      this.spellEffects.update(dt);
+    }
     this.updateFestival(dt);
     if (this.character) {
       // She is behind the lens, not in front of it.
@@ -667,6 +749,7 @@ export class PlanetScene implements IScene {
     this.waterReflection?.dispose();
     this.fireflies.dispose();
     this.particles.dispose();
+    this.spellEffects.dispose();
     this.character?.dispose();
     this.interaction.clear();
     this.shards.clear();
@@ -818,6 +901,8 @@ export class PlanetScene implements IScene {
         heading: (out) => (this.rig ? this.rig.getHeading(out) : out.set(0, 0, 1)),
         // The second reward of the journal: sandals that carry her faster.
         speedScale: () => (this.journal.owns('geta') ? 1.12 : 1),
+        // Featherstep, while it holds. Built later; until then she is her own weight.
+        lightness: () => this.spellEffects?.lightness() ?? null,
       }),
     );
 

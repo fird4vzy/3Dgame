@@ -21,6 +21,10 @@ Everything lives in `src/data/content.ts` (`DISTRICTS`, NPCs, `ContractDef`s wit
 
 Stamps, keepsakes, postcards, timed courses, small talk and ranks are `src/data/activities.ts`. A new entry needs no code; points off the coast are moved ashore at build (`landPoint`). `tests/unit/activities.test.ts` checks ids are unique, every blank has a hint, and a course can be run inside its bronze time.
 
+## Spells
+
+The three spells are `SPELLS` in `src/data/spells.ts`: name, seal, card text, cool-down, duration, and `learnedAfter` (deliveries finished before she knows it — keep each below the number of contracts; a test checks it). Names, looks and rules are the game's own; take a mood from other fantasy, never a named spell. A fourth spell is not data alone: it needs an input slot (`spell4` in `engine/input/actions.ts`), a case in `game/world/spells/SpellEffects.ts`, and a glyph in the HUD's `SPELL_GLYPHS`. See `docs/32`.
+
 ## Verify
 
 ```bash

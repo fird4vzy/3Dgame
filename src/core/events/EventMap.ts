@@ -114,6 +114,17 @@ export interface EventMap {
   'ui:requestJournal': void;
   'ui:requestPhotoMode': void;
 
+  // ── spells ──────────────────────────────────────────────────────────────
+  // Ids are plain strings here: core/ sits below data/ and game/.
+  'spell:learned': { id: string; name: string; note: string; seal: string };
+  'spell:cast': { id: string };
+  /** A lasting spell has worn off, or was ended. */
+  'spell:ended': { id: string };
+  /** A cast that did not go off, and why: unknown, busy, heavy, nowhere. */
+  'spell:fizzled': { id: string; reason: string };
+  /** A slot of the spell bar was tapped. */
+  'ui:requestCast': { id: string };
+
   // ── interaction & dialogue ──────────────────────────────────────────────
   'interaction:focusChanged': { id: string | null; prompt: string | null };
   'dialogue:started': { id: string };

@@ -47,6 +47,16 @@ export interface ControllerDeps {
   heading?: (out: THREE.Vector3) => THREE.Vector3;
   /** Multiplier on walk and run speed — a reward the player has earned. */
   speedScale?: () => number;
+  /** How much lighter she is than usual, while a spell makes her so; null when she is not. */
+  lightness?: () => Lightness | null;
+}
+
+/** Featherstep's say over the body. Each is a multiplier but `maxFall`, which is metres a second. */
+export interface Lightness {
+  gravity: number;
+  jump: number;
+  maxFall: number;
+  airControl: number;
 }
 
 /**
@@ -173,7 +183,10 @@ export class SphericalCharacterController extends Component {
     _horizontal.copy(this.velocity).projectOnPlane(_up);
     _vertical.copy(this.velocity).sub(_horizontal);
 
-    const accel = this.grounded ? tuning.move.groundAccel : tuning.move.airAccel;
+    const light = this.deps.lightness?.() ?? null;
+    const accel = this.grounded
+      ? tuning.move.groundAccel
+      : tuning.move.airAccel * (light?.airControl ?? 1);
     if (inputMagnitude > 1e-4) {
       _tmp.copy(_wish).multiplyScalar(targetSpeed).sub(_horizontal);
       const maxDelta = accel * dt;
@@ -186,10 +199,13 @@ export class SphericalCharacterController extends Component {
     }
 
     // 5. Gravity, always toward the core.
-    _vertical.addScaledVector(_up, -GRAVITY * dt);
+    _vertical.addScaledVector(_up, -GRAVITY * (light?.gravity ?? 1) * dt);
     const fallSpeed = _vertical.dot(_up);
-    if (fallSpeed < -tuning.move.maxFallSpeed) {
-      _vertical.copy(_up).multiplyScalar(-tuning.move.maxFallSpeed);
+    const maxFall = light ? Math.min(light.maxFall, tuning.move.maxFallSpeed) : tuning.move.maxFallSpeed;
+    if (fallSpeed < -maxFall) {
+      // Eased rather than clamped: becoming light in mid-fall is a catch, not a wall.
+      const eased = fallSpeed + (-maxFall - fallSpeed) * Math.min(1, dt * 6);
+      _vertical.copy(_up).multiplyScalar(light ? eased : -maxFall);
     }
 
     // 6. Jump — buffered press plus coyote grace.
@@ -197,7 +213,7 @@ export class SphericalCharacterController extends Component {
     const canJump = this.grounded || this.timeSinceGrounded <= tuning.move.coyoteTime;
     if (canJump && this.deps.input.wasPressedWithin('jump', tuning.move.jumpBuffer)) {
       this.deps.input.consume('jump');
-      _vertical.copy(_up).multiplyScalar(tuning.move.jumpSpeed);
+      _vertical.copy(_up).multiplyScalar(tuning.move.jumpSpeed * (light?.jump ?? 1));
       this.grounded = false;
       this.timeSinceGrounded = Infinity;
       this.jumpHeld = true;

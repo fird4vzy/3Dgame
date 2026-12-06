@@ -225,6 +225,7 @@ async function bootstrap(): Promise<void> {
       dialogueOverlay.update(dt);
       hud.setObjective(objectiveFor(scene));
       hud.setMinimapData(scene.minimapMarkers, scene.illuminationFraction);
+      hud.setSpells(scene.spells.slots);
       hud.update(dt, scene.player.object3D.position, scene.cameraForward);
       touch.update();
       soundBoard.updateListener(renderer.camera);

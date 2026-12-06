@@ -5,6 +5,8 @@ import { walkingDistance } from '@game/world/placement';
 import { Minimap } from './Minimap';
 import { icon } from '../icons';
 import type { MinimapMarker } from '@game/world/mapMarkers';
+import type { SpellSlot } from '@game/systems/SpellSystem';
+import { SPELLS } from '../../data/spells';
 
 const _toTarget = new THREE.Vector3();
 const _up = new THREE.Vector3();
@@ -29,6 +31,20 @@ const GLYPHS: Record<DeviceKind, Record<'interact' | 'camera' | 'journal', strin
   keyboard: { interact: 'E', camera: 'C', journal: 'Tab' },
   gamepad: { interact: 'X', camera: 'Y', journal: 'Back' },
   touch: { interact: 'Tap', camera: 'Cam', journal: 'Book' },
+};
+
+/** The spell bar's keys, per device, slot by slot. */
+const SPELL_GLYPHS: Record<DeviceKind, readonly string[]> = {
+  keyboard: ['1', '2', '3'],
+  gamepad: ['◀', '▲', '▶'],
+  touch: ['', '', ''],
+};
+
+/** What to say when a spell does not go off. Silence for the rest. */
+const FIZZLES: Record<string, string> = {
+  nowhere: 'Nobody is waiting. The thread has nowhere to go.',
+  heavy: 'Too heavy to float with this parcel.',
+  unknown: 'She has not learned that one yet.',
 };
 
 /**
@@ -74,6 +90,10 @@ export class Hud {
   private readonly viewTag: HTMLElement;
   private readonly viewHelp: HTMLElement;
   private readonly flash: HTMLElement;
+  private readonly spellBar: HTMLElement;
+  private readonly spellSlots: Array<{ button: HTMLElement; key: HTMLElement }> = [];
+  private readonly spellNote: HTMLElement;
+  private spellNoteTimer = 0;
 
   private target: THREE.Vector3 | null = null;
   private objectiveKey = '';
@@ -155,6 +175,24 @@ export class Hud {
     this.viewfinder.append(el('div', 'lp-viewfinder-frame'), this.viewTag, this.viewHelp);
     this.flash = el('div', 'lp-flash');
 
+    this.spellBar = el('div', 'lp-spells');
+    this.spellBar.dataset.hidden = 'true';
+    for (const spell of SPELLS) {
+      const button = el('button', 'lp-spell');
+      (button as HTMLButtonElement).type = 'button';
+      button.setAttribute('aria-label', spell.name);
+      button.title = spell.name;
+      const key = el('span', 'lp-spell-key');
+      button.append(el('span', 'lp-spell-seal', spell.seal), key, el('span', 'lp-spell-name', spell.name));
+      // A tap on a slot casts it: how a phone does it, and a mouse when the pointer is free.
+      button.addEventListener('click', () => this.bus.emit('ui:requestCast', { id: spell.id }));
+      button.addEventListener('animationend', () => button.classList.remove('lp-spell--cast'));
+      this.spellBar.appendChild(button);
+      this.spellSlots.push({ button, key });
+    }
+    this.spellNote = el('div', 'lp-spell-note lp-chip');
+    this.renderSpellKeys();
+
     this.minimap = new Minimap(this.root);
     this.root.append(
       this.objective,
@@ -166,6 +204,8 @@ export class Hud {
       this.district,
       this.found,
       this.controls,
+      this.spellBar,
+      this.spellNote,
       this.viewfinder,
       this.flash,
     );
@@ -222,6 +262,26 @@ export class Hud {
       });
     });
 
+    this.bus.on('spell:learned', ({ name, note, seal }) => {
+      const index = SPELLS.findIndex((spell) => spell.name === name);
+      const key = SPELL_GLYPHS[this.device][index];
+      this.queueFound({ kicker: 'New spell', title: key ? `${name} — ${key}` : name, note, seal });
+    });
+    this.bus.on('spell:fizzled', ({ reason }) => {
+      const text = FIZZLES[reason];
+      if (!text) return;
+      this.spellNote.textContent = text;
+      this.spellNote.dataset.shown = 'true';
+      this.spellNoteTimer = 2.4;
+    });
+    this.bus.on('spell:cast', ({ id }) => {
+      const slot = this.spellSlots[SPELLS.findIndex((spell) => spell.id === id)];
+      if (!slot) return;
+      slot.button.classList.remove('lp-spell--cast');
+      void slot.button.offsetWidth;
+      slot.button.classList.add('lp-spell--cast');
+    });
+
     this.bus.on('course:started', ({ name, gates }) => {
       this.course.dataset.shown = 'true';
       this.courseTime.textContent = '0.0';
@@ -263,6 +323,25 @@ export class Hud {
       this.promptKey.textContent = GLYPHS[device].interact;
       this.renderControls();
       this.renderViewHelp();
+      this.renderSpellKeys();
+    });
+  }
+
+  /** The spell bar: which are known, cooling, holding. Called every frame. */
+  setSpells(slots: readonly SpellSlot[]): void {
+    const anyKnown = slots.some((slot) => slot.known);
+    this.spellBar.dataset.hidden = String(!anyKnown || this.photo);
+    slots.forEach((slot, i) => {
+      const view = this.spellSlots[i];
+      if (!view) return;
+      const key = `${slot.known}|${slot.cooling.toFixed(2)}|${slot.active.toFixed(2)}`;
+      if (view.button.dataset.key === key) return;
+      view.button.dataset.key = key;
+      view.button.dataset.known = String(slot.known);
+      view.button.dataset.active = String(slot.active > 0);
+      (view.button as HTMLButtonElement).disabled = !slot.known;
+      view.button.style.setProperty('--lp-cool', String(slot.cooling));
+      view.button.style.setProperty('--lp-hold', String(slot.active));
     });
   }
 
@@ -300,6 +379,10 @@ export class Hud {
   }
 
   update(dt: number, playerPosition: THREE.Vector3, cameraForward: THREE.Vector3): void {
+    if (this.spellNoteTimer > 0) {
+      this.spellNoteTimer -= dt;
+      if (this.spellNoteTimer <= 0) this.spellNote.dataset.shown = 'false';
+    }
     if (this.districtTimer > 0) {
       this.districtTimer -= dt;
       if (this.districtTimer <= 0) this.district.dataset.shown = 'false';
@@ -386,9 +469,17 @@ export class Hud {
     const g = GLYPHS[this.device];
     const items =
       this.device === 'gamepad'
-        ? [this.key('L', 'Move'), this.key('R', 'Look'), this.key('A', 'Jump'), this.key(g.interact, 'Talk'), this.key(g.camera, 'Camera'), this.key(g.journal, 'Journal')]
-        : [this.key('WASD', 'Move'), this.key('Shift', 'Walk'), this.key('Space', 'Jump'), this.key(g.interact, 'Talk'), this.key(g.camera, 'Camera'), this.key(g.journal, 'Journal')];
+        ? [this.key('L', 'Move'), this.key('R', 'Look'), this.key('A', 'Jump'), this.key(g.interact, 'Talk'), this.key(g.camera, 'Camera'), this.key(g.journal, 'Journal'), this.key('D-pad', 'Spells')]
+        : [this.key('WASD', 'Move'), this.key('Shift', 'Walk'), this.key('Space', 'Jump'), this.key(g.interact, 'Talk'), this.key(g.camera, 'Camera'), this.key(g.journal, 'Journal'), this.key('1–3', 'Spells')];
     this.controls.replaceChildren(...items);
+  }
+
+  private renderSpellKeys(): void {
+    const glyphs = SPELL_GLYPHS[this.device];
+    this.spellSlots.forEach((slot, i) => {
+      slot.key.textContent = glyphs[i] ?? '';
+      slot.key.hidden = !glyphs[i];
+    });
   }
 
   private renderViewHelp(): void {
