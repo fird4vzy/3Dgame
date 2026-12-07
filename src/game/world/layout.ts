@@ -62,6 +62,8 @@ export interface WorldLayout {
   districts: Map<DistrictId, DistrictLayout>;
   shrine: ShrinePrecinct;
   lighthouse: THREE.Vector3;
+  /** The lighthouse keeper's cottage, a few steps from the tower, its door turned to it. */
+  keeper: Placed;
   /**
    * Tidebreak's landmark: a torii standing in the shallows off its shore,
    * facing the land. Null only if the district has no water within reach.
@@ -136,6 +138,29 @@ function planShrine(taken: THREE.Vector3[]): ShrinePrecinct {
   );
 
   return { gates, lanterns, hall, momiji, sakura, path: { from: at(20), to: at(0) } };
+}
+
+/**
+ * The lighthouse keeper's cottage (docs/37): eight and a half metres out from
+ * the tower, its door (the model's +Z) turned to face it, so the walk from
+ * one to the other is a few steps across level ground. On whichever side of
+ * the tower is furthest from anything already placed: the districts are wide,
+ * and the Landing's houses reach to within ten metres of the lighthouse.
+ */
+function planKeeper(lighthouse: THREE.Vector3, avoid: readonly THREE.Vector3[]): Placed {
+  const { along, side } = frameAt(lighthouse);
+  let best = { position: lighthouse.clone(), clearance: -1 };
+  for (let i = 0; i < 24; i++) {
+    const angle = (i / 24) * Math.PI * 2;
+    const out = along.clone().multiplyScalar(Math.cos(angle)).addScaledVector(side, Math.sin(angle));
+    const position = onGround(lighthouse.clone().addScaledVector(out, 8.5));
+    let clearance = Infinity;
+    for (const point of avoid) clearance = Math.min(clearance, point.distanceTo(position));
+    if (clearance > best.clearance) best = { position, clearance };
+  }
+  const here = frameAt(best.position);
+  const toTower = lighthouse.clone().sub(best.position).projectOnPlane(here.up).normalize();
+  return { position: best.position, yaw: Math.atan2(toTower.dot(here.side), toTower.dot(here.along)) };
 }
 
 /**
@@ -299,9 +324,23 @@ export function planWorld(): WorldLayout {
   pads.push(PlanetTerrain.padAt(shrine.hall.position, 2.8, 6));
   paths.push({ from: shrine.path.from, to: shrine.path.to, width: 1.3 });
 
+  const lighthouse = districtCentre('spire');
+  let keeper: Placed = { position: lighthouse.clone(), yaw: 0 };
+
   for (const def of DISTRICTS) {
     const centre = districtCentre(def.id);
     const taken: THREE.Vector3[] = def.id === 'bramblewood' ? [...shrineTaken] : [];
+    // Kept clear of, but not this district's own.
+    let avoid: THREE.Vector3[] = [];
+    if (def.id === 'spire') {
+      // The Spire is laid out last, round what the others put near it: the
+      // keeper's cottage on the tower's clearest side, and its rocks kept off
+      // every house, lamp and stall already standing (docs/37).
+      keeper = planKeeper(lighthouse, everything);
+      pads.push(PlanetTerrain.padAt(keeper.position, 2.6, 5.5));
+      taken.push(lighthouse, keeper.position);
+      avoid = everything.slice();
+    }
 
     const lamps = scatterAround(
       centre,
@@ -310,7 +349,7 @@ export function planWorld(): WorldLayout {
       def.id.length * 977,
       undefined,
       3,
-      taken,
+      [...taken, ...avoid],
     );
     taken.push(...lamps);
 
@@ -323,7 +362,7 @@ export function planWorld(): WorldLayout {
       def.id.length * 613 + 7,
       undefined,
       4,
-      taken,
+      [...taken, ...avoid],
     );
     taken.push(...props);
 
@@ -334,7 +373,7 @@ export function planWorld(): WorldLayout {
       def.id.length * 877 + 31,
       undefined,
       4.5,
-      taken,
+      [...taken, ...avoid],
     );
     taken.push(...village);
 
@@ -353,9 +392,8 @@ export function planWorld(): WorldLayout {
     }
   }
 
-  const lighthouse = districtCentre('spire');
   pads.push(PlanetTerrain.padAt(lighthouse, 3.5, 9));
-  everything.push(lighthouse);
+  everything.push(lighthouse, keeper.position);
 
   const seaTorii = planSeaTorii(districtCentre('tidebreak'));
   if (seaTorii) everything.push(seaTorii.position);
@@ -385,9 +423,10 @@ export function planWorld(): WorldLayout {
   shrine.momiji.forEach(settle);
   shrine.sakura.forEach(settle);
   settle(lighthouse);
+  settle(keeper.position);
   wilderness.trees.forEach((list) => list.forEach(settle));
   wilderness.rocks.forEach(settle);
   wilderness.cover.forEach(settle);
 
-  return { districts, shrine, lighthouse, seaTorii, vents, wilderness };
+  return { districts, shrine, lighthouse, keeper, seaTorii, vents, wilderness };
 }

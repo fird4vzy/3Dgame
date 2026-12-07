@@ -31,6 +31,9 @@ export interface WindowRule {
 
 export const WINDOWS: Readonly<Record<string, WindowRule>> = {
   machiya: { hue: [38, 58], saturation: [0.6, 1.1], value: 0.8, colour: '#ffb357', strength: 1.8 },
+  // The keeper's cottage paints its lattice windows a warm cream (2.0% of
+  // its texture); its plaster is grey and nearly unsaturated, and stays dark.
+  keeper_cottage: { hue: [28, 56], saturation: [0.18, 0.62], value: 0.74, colour: '#ffbe6a', strength: 1.5 },
   shrine: { hue: [-10, 370], saturation: [-1, 0.25], value: 0.85, colour: '#ffd7a1', strength: 0.9 },
 };
 

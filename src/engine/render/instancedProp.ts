@@ -32,6 +32,12 @@ export interface InstancedPropOptions extends StyliseOptions {
    * headings is exactly what a scatter of gates looked like.
    */
   yaws?: number[];
+  /**
+   * Metres to bed each copy into the ground, along its up, at full scale. A
+   * rock set down on a slope by its lowest point stands on that point with
+   * the rest of its foot in the air; bedded, it looks grown there.
+   */
+  sink?: number;
 }
 
 const _matrix = new THREE.Matrix4();
@@ -41,6 +47,7 @@ const _up = new THREE.Vector3();
 const _tangent = new THREE.Vector3();
 const _bitangent = new THREE.Vector3();
 const _basis = new THREE.Matrix4();
+const _bedded = new THREE.Vector3();
 
 /** Orientation whose +Y is the surface normal, with a yaw about it. */
 export function orientToSurface(position: THREE.Vector3, yaw: number): THREE.Quaternion {
@@ -204,7 +211,9 @@ export async function loadInstancedProp(
     // instance's heading — is the same whether or not this one is authored.
     const random = rng() * Math.PI * 2;
     const yaw = options.yaws?.[index] ?? (options.randomYaw === false ? 0 : random);
-    _matrix.compose(position, orientToSurface(position, yaw), _scale);
+    _bedded.copy(position);
+    if (options.sink) _bedded.addScaledVector(_up.copy(position).normalize(), -options.sink * scale);
+    _matrix.compose(_bedded, orientToSurface(position, yaw), _scale);
     mesh.setMatrixAt(index, _matrix);
   });
   mesh.instanceMatrix.needsUpdate = true;

@@ -8,28 +8,34 @@
  * worst gap and the worst burial, in metres.
  *
  * Usage:  npm run dev
- *         node tools/probe-grounding.mjs
+ *         node tools/probe-grounding.mjs [district]   (e.g. spire: props over the horizon are not measured)
  */
 import { chromium } from 'playwright';
+import { openGame } from './lib/game.mjs';
 
 const PORT = process.env.LUMENPOST_PORT ?? '5173';
+const district = process.argv[2] ?? null;
 const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 
-await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'load' });
-await page.waitForFunction(() => window.__lumenpost?.scene, null, { timeout: 60000 });
-if (await page.evaluate(() => window.__lumenpost.scene.isMenuMode)) {
-  for (const label of ['Begin', 'Continue']) {
-    const button = page.getByRole('button', { name: label, exact: true });
-    if ((await button.count()) > 0) {
-      await button.first().click();
-      break;
-    }
-  }
-  await page.waitForFunction(() => !window.__lumenpost.scene.isMenuMode, null, { timeout: 20000 });
-}
+await openGame(page, { port: PORT, hideUi: false });
 // Let the async model loads land.
 await page.waitForTimeout(6000);
+// Instances over the horizon are not drawn and so not counted: stand in a
+// district first to measure its props (default: wherever a run begins).
+if (district) {
+  await page.evaluate((district) => {
+    const s = window.__lumenpost.scene;
+    const def = s.districts.all.find((d) => d.def.id === district).def;
+    const lat = (def.centre.lat * Math.PI) / 180;
+    const lon = (def.centre.lon * Math.PI) / 180;
+    const V = s.player.object3D.position.constructor;
+    const up = new V(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)).normalize();
+    const pos = up.clone().multiplyScalar(s.terrain.heightAt(up) + 0.3);
+    s.controller.teleport(pos, new V(0, 1, 0).projectOnPlane(up).normalize());
+  }, district);
+  await page.waitForTimeout(2500);
+}
 
 const report = await page.evaluate(() => {
   const s = window.__lumenpost.scene;

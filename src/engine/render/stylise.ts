@@ -80,6 +80,48 @@ export function sharpen(texture: THREE.Texture | null): THREE.Texture | null {
 }
 
 /**
+ * Give every vertex a normal that can be normalised.
+ *
+ * Generated meshes come with degenerate triangles, and a vertex that only
+ * touches them gets a normal of length zero. The shader normalises it into
+ * NaN, the pixel is NaN, and bloom's blur spreads one NaN pixel over the
+ * whole frame: the Spire's rocks turned the picture black whenever they were
+ * in view (docs/37). Such vertices get the normal their neighbouring faces
+ * give them, or straight up if they have no faces worth the name. Returns how
+ * many were mended.
+ */
+export function repairNormals(geometry: THREE.BufferGeometry): number {
+  const normal = geometry.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  if (!normal) {
+    geometry.computeVertexNormals();
+    return geometry.getAttribute('position').count;
+  }
+  const broken: number[] = [];
+  for (let i = 0; i < normal.count; i++) {
+    const x = normal.getX(i);
+    const y = normal.getY(i);
+    const z = normal.getZ(i);
+    const length = Math.hypot(x, y, z);
+    if (!(length > 1e-6) || !Number.isFinite(length)) broken.push(i);
+  }
+  if (broken.length === 0) return 0;
+  const fresh = geometry.clone();
+  fresh.computeVertexNormals();
+  const smooth = fresh.getAttribute('normal') as THREE.BufferAttribute;
+  for (const i of broken) {
+    _mend.fromBufferAttribute(smooth, i);
+    if (!(_mend.lengthSq() > 1e-12) || !Number.isFinite(_mend.x + _mend.y + _mend.z)) _mend.set(0, 1, 0);
+    _mend.normalize();
+    normal.setXYZ(i, _mend.x, _mend.y, _mend.z);
+  }
+  normal.needsUpdate = true;
+  fresh.dispose();
+  return broken.length;
+}
+
+const _mend = new THREE.Vector3();
+
+/**
  * Convert one material to the world's shading, keeping its picture.
  *
  * The base colour map is the reason to import a textured model, so it is kept
@@ -145,6 +187,7 @@ export function styliseModel(root: THREE.Object3D, options: StyliseOptions = {})
     mesh.material = Array.isArray(mesh.material)
       ? mesh.material.map(replace)
       : replace(mesh.material);
+    repairNormals(mesh.geometry);
 
     mesh.castShadow = options.castShadow ?? true;
     mesh.receiveShadow = options.receiveShadow ?? true;

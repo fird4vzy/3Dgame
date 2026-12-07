@@ -86,7 +86,7 @@ const _camForward = new THREE.Vector3();
 const _tint = new THREE.Color();
 const _dialSun = new THREE.Vector3();
 /** Models with a roof to keep the rain off. */
-const SHELTERING = new Set(['machiya', 'noren', 'shrine']);
+const SHELTERING = new Set(['machiya', 'noren', 'shrine', 'keeper_cottage']);
 const _shelterSize = new THREE.Vector3();
 const _shelterMatrix = new THREE.Matrix4();
 const _shelterPos = new THREE.Vector3();
@@ -1132,6 +1132,28 @@ export class PlanetScene implements IScene {
           if (name === 'sakura' || name === 'momiji') this.addTrees(name, spots, height, seed);
           else void this.addImportedProp(name, spots, height, seed, {}, def.id);
         });
+      } else if (def.id === 'spire') {
+        // The Spire (docs/37): weathered sea stacks and boulders round the
+        // lighthouse, bedded into the slope, and the keeper's cottage a few
+        // steps from the tower. Low enough, all of it, that the tower still
+        // rules the headland.
+        // Tall stacks on the headland only, near the tower; out where the
+        // Spire's ground runs into its neighbours', low boulders.
+        const tower = this.layout.lighthouse;
+        const headland = propSpots.filter((p) => p.distanceTo(tower) < 22);
+        const stacks = headland.filter((_, i) => i % 2 === 0);
+        const boulders = [...headland.filter((_, i) => i % 2 === 1), ...propSpots.filter((p) => p.distanceTo(tower) >= 22)];
+        void this.addImportedProp('sea_stack', stacks, 4.2, 3301, { scaleJitter: 0.25, sink: 0.25 });
+        void this.addImportedProp('rock_cluster', boulders, 1.6, 3307, { scaleJitter: 0.3, sink: 0.15 });
+        const keeper = this.layout.keeper;
+        void this.addImportedProp(
+          'keeper_cottage',
+          [keeper.position],
+          3.6,
+          3313,
+          { yaws: [keeper.yaw], scaleJitter: 0 },
+          'spire',
+        );
       } else {
         for (const mesh of buildDistrictProps(def.id, propSpots, def.id.length * 331)) {
           this.world.scene.add(mesh);

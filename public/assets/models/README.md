@@ -51,3 +51,12 @@ model in the same family rather than a new guess.
 Check every result with `node tools/shoot-model.mjs <name> <height> out.png`
 before it goes in: the report catches scale and budget, the picture catches
 everything else.
+
+Generated meshes carry degenerate triangles, and a vertex touching only
+those has a zero-length normal: NaN in the shader, and bloom spreads one NaN
+pixel over the whole frame (docs/37). `styliseModel` mends them on load
+(`repairNormals`). If a frame goes black near something new, turn
+post-processing off. If the frame comes back, look for NaN in what you added.
+
+The Spire's `keeper_cottage` (concept in `tools/concepts/`), `sea_stack` and
+`rock_cluster` came through this pipeline too (docs/37).

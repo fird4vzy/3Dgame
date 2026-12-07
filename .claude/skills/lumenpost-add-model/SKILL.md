@@ -34,13 +34,17 @@ node tools/shoot-model.mjs <name> <heightM> <scratch>/<name>.png
 
 Read the PNG. Reject: wrong architecture, geometry growing out of legs/walls, over budget.
 
+If `shoot-model` times out waiting for `__previewModel`, the preview page's inline script is failing (500 on `model-preview.html?html-proxy`): on this machine a dev server started from Git Bash has that problem, one started from PowerShell does not — point the tool at it with `LUMENPOST_PORT`.
+
+A frame that goes black near a new model, only with post-processing on, is a NaN: generated meshes carry zero-length normals, and bloom spreads one NaN pixel over the screen. `styliseModel` mends them on load (`repairNormals`, docs/37).
+
 Generated buildings often carry passengers — a tree fused to the side, a lump under the floor. A lump under the floor lifts the whole model off the ground (`groundLevel` anchors on it). Run `node tools/strip-debris.mjs public/assets/models/<name>.glb --dry`, read which pieces it would remove, then run it without `--dry` and shoot the model again. Per-file only: on other models the small pieces are lanterns and flower pots.
 
 Placed props get collision automatically (`addObstacle` in PlanetScene, footprint at body height from `engine/physics/colliders.ts`); a prop added some other way needs `this.addObstacle(mesh)` or the player walks through it.
 
 ## 4. Place
 
-- Scattered/instanced decoration → `PlanetScene.addImportedProp(name, positions, height, seed, options)` (`src/game/scenes/PlanetScene.ts`). It's one InstancedMesh, fire-and-forget, returns nothing on load failure. Pass `yaws` for anything with a facing (gates face along the path); `randomYaw` only for things without one.
+- Scattered/instanced decoration → `PlanetScene.addImportedProp(name, positions, height, seed, options)` (`src/game/scenes/PlanetScene.ts`). Rocks on slopes: `sink` beds them in. Houses with painted lit windows: add a colour rule to `WINDOWS` in `game/world/WindowGlow.ts`; houses with roofs: add the name to `SHELTERING` (rain). It's one InstancedMesh, fire-and-forget, returns nothing on load failure. Pass `yaws` for anything with a facing (gates face along the path); `randomYaw` only for things without one.
 - Positions come from `src/game/world/layout.ts` — layout runs **before** terrain, and buildings get a level pad cut into `heightAt`. A new building needs a footprint there or it will float on slopes.
 - Single hero object or resident → `loadStylisedModel` (`src/engine/render/stylise.ts`), keep the procedural version as fallback (pattern: lighthouse, residents). A failed load must leave the old thing, never a hole.
 - Instanced meshes spanning the planet: frustum culling is off by design; horizon culling is per instance. Don't re-enable `frustumCulled`.
