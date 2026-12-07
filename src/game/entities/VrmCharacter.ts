@@ -46,6 +46,15 @@ const _bonePos = new THREE.Vector3();
 const _footPos = new THREE.Vector3();
 const _kneePos = new THREE.Vector3();
 const _toePos = new THREE.Vector3();
+const _springAt = new THREE.Vector3();
+const _springDown = new THREE.Vector3();
+
+/**
+ * Seconds the hair's frame lags behind her. Steady running is no motion to
+ * the hair at all; starting, stopping, a jump and a landing are, for about
+ * this long.
+ */
+const SPRING_LAG = 0.12;
 
 /**
  * Bones we pose.
@@ -263,6 +272,12 @@ export class VrmCharacter implements LoadedCharacter {
 
   /** What the eyes track. Parented to the scene, moved to the camera. */
   private readonly lookTarget = new THREE.Object3D();
+  /**
+   * The frame the hair is simulated in: where she is, a moment behind, and
+   * never turned. See `updateSprings`.
+   */
+  private readonly springCentre = new THREE.Object3D();
+  private springsPlaced = false;
 
   private constructor(vrm: VRM, displayName: string, height: number) {
     this.vrm = vrm;
@@ -316,6 +331,13 @@ export class VrmCharacter implements LoadedCharacter {
     // through you — the cheapest possible "there is someone in there".
     vrm.scene.add(this.lookTarget);
     if (vrm.lookAt) vrm.lookAt.target = this.lookTarget;
+
+    // The hair and the cloth's spring bones run in a frame of their own
+    // (updateSprings); their rest state is taken again in it.
+    if (vrm.springBoneManager) {
+      for (const joint of vrm.springBoneManager.joints) joint.center = this.springCentre;
+      vrm.springBoneManager.setInitState();
+    }
 
     vrm.scene.traverse((object) => {
       const mesh = object as THREE.Mesh;
@@ -555,23 +577,11 @@ export class VrmCharacter implements LoadedCharacter {
     this.posePetting(dt);
     this.updateFace(dt);
 
-    // Everything the VRM needs, **except** springbones.
-    //
-    // Springbone physics assumes a world with one fixed "down" and a character
-    // whose root does not rotate much. This game breaks both: down is toward
-    // the planet centre and changes continuously, and the root is re-oriented
-    // to the surface normal every frame. The simulation reads that as violent
-    // motion and answers by flinging every hair strand outward into a spiked
-    // crown. Re-pointing gravity per joint and giving them a `center` improved
-    // it but did not fix it.
-    //
-    // So the hair sits in its authored rest pose instead. Static hair that
-    // hangs correctly beats dynamic hair that looks broken, and this is the
-    // honest trade until the springbone solver can be run in the character's
-    // local frame properly.
+    // Everything the VRM needs, the spring bones last (updateSprings).
     this.vrm.humanoid?.update();
     this.vrm.expressionManager?.update();
     this.vrm.lookAt?.update(dt);
+    this.updateSprings(dt);
     // MToon copies its alpha cutoff into the shader only here. Skipping it
     // (with the rest of `vrm.update`) left every cut-out drawn: the clipped
     // edges of the top rendered black below its hem and round the armholes,
@@ -1148,6 +1158,47 @@ export class VrmCharacter implements LoadedCharacter {
   }
 
   /** Point the gaze at the camera, so she looks at the player. */
+  /**
+   * The hair, on a planet.
+   *
+   * Spring bones assume one fixed "down" and a character that does not go
+   * anywhere much. Here down points at the middle of a planet sixty metres
+   * across, and she runs round it: with world down and world space, the
+   * solver read her as being flung about and answered by throwing every
+   * strand outward into a spiked crown (docs/20), so the hair was frozen.
+   *
+   * Two changes put it right. Down is her own down, every frame, not world
+   * −y. And the joints are simulated in a frame of their own, which follows
+   * her position a moment behind and never turns: running steadily round the
+   * planet is no motion to the hair, while turning her head, starting,
+   * stopping, a jump and a landing are, as they should be. A jump of more
+   * than a couple of metres in a frame (a teleport) puts the hair back at
+   * rest rather than letting it swing from where she was.
+   */
+  private updateSprings(dt: number): void {
+    const springs = this.vrm.springBoneManager;
+    if (!springs) return;
+    const root = this.vrm.scene;
+    root.updateWorldMatrix(true, false);
+    _springAt.setFromMatrixPosition(root.matrixWorld);
+    const centre = this.springCentre;
+    const jumped = !this.springsPlaced || centre.position.distanceToSquared(_springAt) > 4;
+    if (jumped) centre.position.copy(_springAt);
+    else centre.position.lerp(_springAt, 1 - Math.exp(-Math.max(dt, 0) / SPRING_LAG));
+    centre.updateMatrixWorld(true);
+
+    _springDown.set(0, -1, 0).transformDirection(root.matrixWorld);
+    for (const joint of springs.joints) joint.settings.gravityDir.copy(_springDown);
+
+    if (jumped) {
+      springs.reset();
+      this.springsPlaced = true;
+      return;
+    }
+    // A long frame (a hitch, a tab coming back) is not a long push.
+    springs.update(Math.min(dt, 1 / 30));
+  }
+
   lateUpdate(camera: THREE.Camera): void {
     camera.getWorldPosition(_camPos);
     this.lookTarget.parent?.worldToLocal(_camPos);

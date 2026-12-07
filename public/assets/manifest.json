@@ -164,6 +164,18 @@
           "type": "audio",
           "url": "assets/audio/sfx/sfx_spell_lantern.{ext}",
           "bytes": 20327
+        },
+        {
+          "id": "sfx_footstep_wet",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_footstep_wet.{ext}",
+          "bytes": 2569
+        },
+        {
+          "id": "sfx_drip",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_drip.{ext}",
+          "bytes": 2604
         }
       ]
     },

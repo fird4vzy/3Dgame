@@ -27,6 +27,8 @@ const SPELL_VOLUME: Record<string, number> = {
  */
 export class SoundBoard {
   private lastFootstep = 0;
+  /** How wet the ground is, 0..1: a wet step splashes. */
+  private wet = 0;
 
   constructor(
     private readonly bus: EventBus,
@@ -92,6 +94,11 @@ export class SoundBoard {
     if (registered > 0) this.audio.ambience.start();
   }
 
+  /** How wet the ground is, 0..1, for the footsteps. */
+  setWet(level: number): void {
+    this.wet = level;
+  }
+
   /** How hard it is raining, 0..1: the rain bed follows. Safe to call every frame. */
   setRain(level: number): void {
     // The bed is a couple of decibels over the districts' own; it lies on top of them.
@@ -125,6 +132,14 @@ export class SoundBoard {
         pitchVariation: 2,
         priority: 0,
       });
+      // On wet ground the step splashes too. Not on boards: they drain.
+      if (this.wet > 0.25 && surface !== 'wood' && surface !== 'metal') {
+        this.playAt('sfx_footstep_wet', position, { volume: 0.5 * this.wet, pitchVariation: 2.5, priority: 0 });
+      }
+    });
+
+    this.bus.on('weather:drip', (position) => {
+      this.playAt('sfx_drip', position, { volume: 0.32, pitchVariation: 3, priority: 0 });
     });
 
     this.bus.on('player:jumped', () => {

@@ -69,7 +69,8 @@ data is authored in.
 - Authored Japanese village (Meshy image-to-3D); collision with every house,
   trunk, gate post and lantern ([`docs/25`](docs/25-solid-world.md))
 - The courier: the VRoid model (Aria), dressed in the burgundy and brown she
-  likes, moving with captured animation (walk, run, a jump timed to the real arc, a
+  likes, with the sheet's rolled sleeves and hair that moves
+  ([`docs/36`](docs/36-sleeves-hair-and-wet-steps.md)), moving with captured animation (walk, run, a jump timed to the real arc, a
   jump for joy after each delivery) retargeted onto her rig at load
   ([`docs/27`](docs/27-aria-in-motion.md)). The Meshy model generated from
   the sheet ([`docs/26`](docs/26-the-heroine.md)) is the fallback
@@ -93,7 +94,8 @@ data is authored in.
 - **Weather** ([`docs/34`](docs/34-weather-windows-and-the-hour.md)): fair
   days, clouding over, a shower now and then with rain you can hear, mist in
   the valley before dawn with Fuji standing over it, puddles on the paths
-  with the lamps in them, dry under the roofs. The first morning is always
+  with the lamps in them, dry under the roofs, splashing steps and drips
+  off the eaves. The first morning is always
   fair and the festival's evenings are kept clear; Settings can switch it off
   ([`docs/35`](docs/35-rain-on-the-ground.md))
 - **The festival**: the last delivery runs the day on to the golden hour, and
@@ -103,7 +105,7 @@ data is authored in.
   round: a thread of light to whoever is waiting, a feather-light jump onto
   the roofs, a meadow that opens round her feet and stays, fireflies that
   find what is lost, and sky lanterns for the festival
-- 331 unit tests, two browser suites including a scripted playthrough
+- 335 unit tests, two browser suites including a scripted playthrough
 
 Payload today: 0.3 MB gzipped JS, 6.6 MB of models, 16.5 MB for the VRM plus
 0.5 MB of captured clips, 2.2 MB of audio. Grass, trees, leaf textures, sky

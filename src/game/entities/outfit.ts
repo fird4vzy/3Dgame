@@ -8,7 +8,8 @@ import * as THREE from 'three';
  * brown, so the top becomes a burgundy knit and the jeans brown wide-leg
  * trousers. Both are repainted at load from the model's own textures, which
  * keeps every seam, pocket and fold the artist drew and only changes the
- * cloth. The geometry is untouched: the top stays sleeveless.
+ * cloth. The geometry is untouched; the sheet's rolled sleeves are painted
+ * onto her arms (`sleeves`, docs/36).
  *
  * (The first dressing was the character sheet's white shirt with lavender
  * stripes and light jeans, docs/27. Its lessons hold for any colour: bleed
@@ -47,6 +48,19 @@ export function dressAria(root: THREE.Object3D): void {
     if (!mesh.isMesh) return;
     for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       const garment = material as ClothMaterial;
+      // The sheet's rolled sleeves, painted on her arms (see `sleeves`).
+      if (/_Body_/.test(material.name) && (mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+        const arms = sleeves(mesh as THREE.SkinnedMesh, OUTFIT.top);
+        if (!arms) continue;
+        for (const slot of ['map', 'shadeMultiplyTexture'] as const) {
+          const source = garment[slot];
+          if (!source) continue;
+          if (!painted.has(source)) painted.set(source, repaint(source, arms));
+          const replacement = painted.get(source);
+          if (replacement) garment[slot] = replacement;
+        }
+        continue;
+      }
       const paint = /_Tops_/.test(material.name) ? top : /_Bottoms_/.test(material.name) ? trousers : null;
       if (!paint) continue;
       if (paint === trousers) garment.shadeColorFactor?.copy(OUTFIT.trousersShade);
@@ -169,6 +183,150 @@ export function cloth(colour: RGB): Painter {
       if (trim(i)) continue;
       const shade = THREE.MathUtils.clamp(0.55 + 0.45 * (luminance(pixels, i) / mean), 0.45, 1.2);
       for (let c = 0; c < 3; c++) pixels[i + c] = colour[c]! * shade;
+    }
+  };
+}
+
+/** Where her rolled sleeves end: the fraction of the way from the shoulder joint to the elbow. */
+export const SLEEVE_END = 0.9;
+/** The rolled cuff runs from here to the end. */
+export const CUFF_FROM = 0.74;
+
+/**
+ * The character sheet's rolled sleeves, painted on her arms.
+ *
+ * Her top is sleeveless in its geometry: the export kept only the tank top's
+ * triangles, though the sleeves' bones are still in the skeleton. New
+ * geometry would have to be skinned, fitted and kept out of her arms, so the
+ * sleeves are painted onto the arms' own skin instead, as the top and the
+ * trousers are repainted: the knit from the shoulder to just above the elbow,
+ * a rolled cuff in a lighter band, the skin's shading kept as the cloth's.
+ *
+ * Where comes from the skeleton, not from guessing in the texture. Every
+ * vertex skinned mostly to an arm gets its distance from the shoulder joint
+ * toward the elbow, in the bind pose; the triangles are filled in UV space
+ * with that distance interpolated, so the sleeve ends on one clean line round
+ * the arm wherever the UV seams run.
+ */
+export function sleeves(body: THREE.SkinnedMesh, colour: RGB): Painter | null {
+  const geometry = body.geometry;
+  const position = geometry.getAttribute('position');
+  const uv = geometry.getAttribute('uv');
+  const skinIndex = geometry.getAttribute('skinIndex');
+  const skinWeight = geometry.getAttribute('skinWeight');
+  const index = geometry.index;
+  if (!position || !uv || !skinIndex || !skinWeight || !index) return null;
+
+  const bones = body.skeleton.bones;
+  const find = (side: 'L' | 'R', part: string): number => bones.findIndex((b) => b.name === `J_Bip_${side}_${part}`);
+  const sides = (['L', 'R'] as const).map((side) => ({
+    shoulder: find(side, 'Shoulder'),
+    upper: find(side, 'UpperArm'),
+    lower: find(side, 'LowerArm'),
+  }));
+  if (sides.some((s) => s.upper < 0 || s.lower < 0)) return null;
+
+  // The joints in the geometry's own space, from the bind pose.
+  const jointAt = (bone: number): THREE.Vector3 =>
+    new THREE.Vector3()
+      .setFromMatrixPosition(new THREE.Matrix4().copy(body.skeleton.boneInverses[bone]!).invert())
+      .applyMatrix4(body.bindMatrixInverse);
+  const axes = sides.map((s) => {
+    const from = jointAt(s.upper);
+    return { from, along: jointAt(s.lower).sub(from) };
+  });
+
+  // Per vertex: how much it belongs to an arm, and how far down it it is.
+  const count = position.count;
+  const arm = new Float32Array(count);
+  const reach = new Float32Array(count);
+  const at = new THREE.Vector3();
+  for (let v = 0; v < count; v++) {
+    let best = 0;
+    let side = 0;
+    for (let s = 0; s < 2; s++) {
+      let weight = 0;
+      for (let k = 0; k < 4; k++) {
+        const bone = skinIndex.getComponent(v, k);
+        const w = skinWeight.getComponent(v, k);
+        if (bone === sides[s]!.upper || bone === sides[s]!.lower) weight += w;
+        else if (bone === sides[s]!.shoulder) weight += w * 0.8;
+      }
+      if (weight > best) {
+        best = weight;
+        side = s;
+      }
+    }
+    arm[v] = best;
+    const axis = axes[side]!;
+    at.fromBufferAttribute(position, v).sub(axis.from);
+    reach[v] = at.dot(axis.along) / axis.along.lengthSq();
+  }
+
+  return (pixels, width, height) => {
+    // Coverage and distance down the arm, per texel, from the arm's triangles.
+    const cover = new Float32Array(width * height);
+    const down = new Float32Array(width * height);
+    for (let t = 0; t + 2 < index.count; t += 3) {
+      const a = index.getX(t);
+      const b = index.getX(t + 1);
+      const c = index.getX(t + 2);
+      if (Math.max(arm[a]!, arm[b]!, arm[c]!) < 0.3) continue;
+      const ax = uv.getX(a) * width - 0.5;
+      const ay = uv.getY(a) * height - 0.5;
+      const bx = uv.getX(b) * width - 0.5;
+      const by = uv.getY(b) * height - 0.5;
+      const cx = uv.getX(c) * width - 0.5;
+      const cy = uv.getY(c) * height - 0.5;
+      const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+      if (Math.abs(area) < 1e-9) continue;
+      const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx)));
+      const x1 = Math.min(width - 1, Math.ceil(Math.max(ax, bx, cx)));
+      const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy)));
+      const y1 = Math.min(height - 1, Math.ceil(Math.max(ay, by, cy)));
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          // Barycentric, with half a texel of slack so neighbouring
+          // triangles meet without a crack.
+          const l1 = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / area;
+          const l2 = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / area;
+          const l0 = 1 - l1 - l2;
+          if (l0 < -0.02 || l1 < -0.02 || l2 < -0.02) continue;
+          const belongs = l0 * arm[a]! + l1 * arm[b]! + l2 * arm[c]!;
+          const reached = l0 * reach[a]! + l1 * reach[b]! + l2 * reach[c]!;
+          const sleeve =
+            THREE.MathUtils.smoothstep(belongs, 0.42, 0.55) *
+            (1 - THREE.MathUtils.smoothstep(reached, SLEEVE_END - 0.012, SLEEVE_END + 0.012)) *
+            THREE.MathUtils.smoothstep(reached, -0.6, -0.5);
+          const i = y * width + x;
+          if (sleeve > cover[i]!) {
+            cover[i] = sleeve;
+            down[i] = reached;
+          }
+        }
+      }
+    }
+
+    const mean = meanLuminance(pixels, (i) => cover[i / 4]! > 0.5);
+    const period = Math.max(3, Math.round(width / 110));
+    for (let i = 0; i < width * height; i++) {
+      const amount = cover[i]!;
+      if (amount <= 0) continue;
+      const p = i * 4;
+      const reached = down[i]!;
+      const shade = THREE.MathUtils.clamp(1 - (1 - luminance(pixels, p) / mean) * 0.6, 0.7, 1.08);
+      // Ribs down the sleeve; round the cuff, the roll's own folds.
+      const cuff = THREE.MathUtils.smoothstep(reached, CUFF_FROM - 0.008, CUFF_FROM + 0.008);
+      const ribDown = 0.5 + 0.5 * Math.cos((((i % width) + 0.5) / period) * Math.PI * 2);
+      const ribRound = 0.5 + 0.5 * Math.cos(((reached - CUFF_FROM) / (SLEEVE_END - CUFF_FROM)) * Math.PI * 2 * 3);
+      let tone = shade * (1 - 0.16 * (ribDown * (1 - cuff) + ribRound * cuff));
+      tone *= 1 + 0.2 * cuff;
+      // A crease where the roll starts, and a darker edge where it ends.
+      tone *= 1 - 0.35 * Math.exp(-(((reached - CUFF_FROM) / 0.012) ** 2));
+      tone *= 1 - 0.3 * Math.exp(-(((reached - SLEEVE_END) / 0.01) ** 2));
+      for (let ch = 0; ch < 3; ch++) {
+        pixels[p + ch] = pixels[p + ch]! + (colour[ch]! * tone - pixels[p + ch]!) * amount;
+      }
     }
   };
 }

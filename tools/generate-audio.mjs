@@ -306,6 +306,35 @@ function footstep(lowpass, highpass, gain) {
   return normalise(out, 0.5);
 }
 
+/**
+ * A step on wet ground (docs/36): the step itself, softer, and the splash in
+ * it — two or three tiny drops flicked off the sole a moment after.
+ */
+function footstepWet() {
+  const out = sfxBuffer(0.3);
+  noiseBurst(out, { start: 0, duration: 0.12, gain: 0.2, lowpass: 0.55, highpass: 0.3 });
+  noiseBurst(out, { start: 0.015, duration: 0.09, gain: 0.12, lowpass: 0.85, highpass: 0.6 });
+  for (const [start, gain] of [
+    [0.05, 0.05],
+    [0.085, 0.04],
+    [0.12, 0.03],
+  ]) {
+    noiseBurst(out, { start, duration: 0.012, gain, lowpass: 0.8, highpass: 0.5 });
+  }
+  return normalise(out, 0.5);
+}
+
+/**
+ * A drop off the eaves onto something hard: the quick rising "plink" a
+ * falling drop makes, with a little splash under it.
+ */
+function drip() {
+  const out = sfxBuffer(0.25);
+  sweep(out, { start: 0, duration: 0.09, from: 900, to: 2100, gain: 0.3, wave: 'sine', env: [0.002, 0.03, 0.3, 0.05] });
+  noiseBurst(out, { start: 0, duration: 0.02, gain: 0.06, lowpass: 0.7, highpass: 0.5 });
+  return normalise(out, 0.45);
+}
+
 function jump() {
   const out = sfxBuffer(0.3);
   for (let i = 0; i < 3; i++) {
@@ -670,6 +699,8 @@ const SFX = {
   sfx_footstep_stone: () => footstep(0.75, 0.75, 0.2),
   sfx_footstep_wood: () => footstep(0.45, 0.6, 0.24),
   sfx_footstep_metal: () => footstep(0.9, 0.85, 0.18),
+  sfx_footstep_wet: footstepWet,
+  sfx_drip: drip,
   sfx_jump: jump,
   sfx_land_soft: () => land(false),
   sfx_land_hard: () => land(true),

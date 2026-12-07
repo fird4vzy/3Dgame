@@ -105,7 +105,8 @@ cycle can only be reviewed by freezing it at even intervals side by side.
   absorption for free. The walk is the state the player spends their time in, so
   it was fixed first.
 - Springbone physics is still disabled — see the note in `VrmCharacter.update`.
-  Hair sits in its authored rest pose.
+  Hair sits in its authored rest pose. (Running since docs/36:
+  `VrmCharacter.updateSprings`.)
 
 ## Art references
 

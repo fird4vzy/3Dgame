@@ -251,6 +251,7 @@ async function bootstrap(): Promise<void> {
       touch.update();
       soundBoard.updateListener(renderer.camera);
       soundBoard.setRain(scene.weather.state.rain);
+      soundBoard.setWet(scene.weather.state.wet);
       ui.update(dt);
       renderer.updateAdaptiveResolution(loop.fps, dt);
       debug?.update(dt, loop, scene.controller, scene.player.object3D.position);

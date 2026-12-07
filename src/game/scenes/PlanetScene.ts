@@ -93,6 +93,8 @@ const _shelterPos = new THREE.Vector3();
 const _shelterQuat = new THREE.Quaternion();
 const _shelterScale = new THREE.Vector3();
 const _rainUp = new THREE.Vector3();
+const _dripUp = new THREE.Vector3();
+const _dripAt = new THREE.Vector3();
 const DUSK_TINT = new THREE.Color('#7f8aa8');
 const LIT_TINT = new THREE.Color('#ffffff');
 const _emitUp = new THREE.Vector3();
@@ -104,6 +106,8 @@ const PARCEL_DAMPING = 33;
 const STEAM = new THREE.Color('#7f939b');
 const _emitPos = new THREE.Vector3();
 const DUST_COLOUR = new THREE.Color('#b9ae94');
+/** A wet step throws water, not dust. */
+const SPLASH_COLOUR = new THREE.Color('#d4e2f0');
 /** Matches the shard mesh's emissive, so the burst reads as the shard itself. */
 const SHARD_COLOUR = new THREE.Color('#f6bd60');
 const _frustum = new THREE.Frustum();
@@ -169,6 +173,8 @@ export class PlanetScene implements IScene {
   private rain!: Rain;
   /** Roofs the rain does not fall under: every house, as a disc over its footprint. */
   private readonly shelters: Shelter[] = [];
+  /** Seconds to the next drop off a roof. */
+  private dripClock = 1;
   /** Houses whose painted windows light at night, and the district each belongs to. */
   private readonly windowGlows: Array<{ glow: WindowGlow; district: DistrictId }> = [];
   /** The spells in the world: the thread, the meadows, the light at her feet. */
@@ -819,6 +825,7 @@ export class PlanetScene implements IScene {
       dt,
     );
     this.updateRain(dt);
+    this.updateDrips(dt);
     // The ground follows the rain, a little behind it, and its puddles show the sky.
     const wet = this.terrain.wetUniforms;
     wet.uTerrainWet.value = this.menuMode ? 0 : this.weather.state.wet;
@@ -1338,9 +1345,25 @@ export class PlanetScene implements IScene {
     this.bus.on('contract:available', refresh);
     this.refreshNpcPrompts();
 
-    this.bus.on('player:footstep', ({ position }) => {
+    this.bus.on('player:footstep', ({ position, surface }) => {
       _emitPos.set(position.x, position.y, position.z);
       _emitUp.copy(_emitPos).normalize();
+      if (this.weather.state.wet > 0.3 && surface !== 'wood' && surface !== 'metal') {
+        // Wet ground: a little water flicked up, falling back.
+        this.particles.emit({
+          position: _emitPos,
+          count: 4,
+          colour: SPLASH_COLOUR,
+          speed: [0.7, 1.6],
+          life: [0.2, 0.38],
+          size: [0.03, 0.06],
+          direction: _emitUp,
+          spread: 0.8,
+          gravity: _emitUp.clone().multiplyScalar(-6),
+          drag: 1.2,
+        });
+        return;
+      }
       this.particles.emit({
         position: _emitPos,
         count: 2,
@@ -1589,6 +1612,36 @@ export class PlanetScene implements IScene {
         drag: 0.55,
       });
     }
+  }
+
+  /**
+   * Drops off the nearest roof's edge while the ground is wet: one every
+   * second or so when she is near a house, faster the wetter it is, each a
+   * sound at a point on the eaves (SoundBoard).
+   */
+  private updateDrips(dt: number): void {
+    const wet = this.menuMode ? 0 : this.weather.state.wet;
+    this.dripClock -= dt;
+    if (wet < 0.3 || this.dripClock > 0) return;
+    this.dripClock = THREE.MathUtils.lerp(1.6, 0.45, wet) * (0.6 + Math.random() * 0.8);
+    const at = this.controller.smoothedPosition;
+    let nearest: Shelter | null = null;
+    let best = 8 * 8;
+    for (const shelter of this.shelters) {
+      const d = shelter.position.distanceToSquared(at);
+      if (d < best) {
+        best = d;
+        nearest = shelter;
+      }
+    }
+    if (!nearest) return;
+    _dripUp.copy(nearest.position).normalize();
+    // A point on the eaves, on the side she is on, give or take.
+    _dripAt.copy(at).sub(nearest.position).projectOnPlane(_dripUp);
+    if (_dripAt.lengthSq() < 1e-6) _dripAt.set(1, 0, 0).projectOnPlane(_dripUp);
+    _dripAt.normalize().applyAxisAngle(_dripUp, (Math.random() - 0.5) * 1.6);
+    _dripAt.multiplyScalar(nearest.radius).add(nearest.position).addScaledVector(_dripUp, nearest.top * 0.4);
+    this.bus.emit('weather:drip', { x: _dripAt.x, y: _dripAt.y, z: _dripAt.z });
   }
 
   /** The shower round the camera: pale streaks by day, dim ones at night. */

@@ -109,6 +109,8 @@ export interface EventMap {
   'festival:started': void;
   /** A firework went off there. */
   'festival:burst': Vec3Like;
+  /** A drop off a roof's edge, after rain (docs/36). */
+  'weather:drip': Vec3Like;
   /** A postcard's picture, as a small data URL. */
   'photo:developed': { id: string; image: string };
   'ui:requestJournal': void;

@@ -139,8 +139,9 @@ traced to the top.
 
 - **Sleeves.** Matching the sheet's shirt needs new geometry. A VRoid
   re-export with a shirt that has sleeves would fix it at the source.
+  (Painted onto her arms since docs/36.)
 - **The hair is static.** Springbones still need solving in the character's
-  local frame (docs/20).
+  local frame (docs/20). (They move since docs/36.)
 - `aria.vrm` is 16.5 MB, the largest download in the game. Its textures are
   uncompressed PNG.
 - The browser suites run on SwiftShader at 4–8 fps on this machine. A
