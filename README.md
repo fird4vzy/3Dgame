@@ -99,8 +99,10 @@ data is authored in.
   fair and the festival's evenings are kept clear; Settings can switch it off
   ([`docs/35`](docs/35-rain-on-the-ground.md))
 - **The Spire** ([`docs/37`](docs/37-the-spire.md)): sea stacks and weathered
-  boulders round the lighthouse, and the keeper's cottage beside it with its
-  windows lit at night
+  boulders round the lighthouse, and the keeper's cottage with its windows
+  lit at night. A lamplit stone path runs from the Landing up to the tower's
+  door, past the cottage, where Bea stands at her door unless she is waiting
+  for the last lumen at the tower ([`docs/38`](docs/38-the-way-up-and-bea-at-home.md))
 - **The festival**: the last delivery runs the day on to the golden hour, and
   every evening after that there are fireworks over the mountain and the
   residents let sky lanterns go
@@ -108,7 +110,7 @@ data is authored in.
   round: a thread of light to whoever is waiting, a feather-light jump onto
   the roofs, a meadow that opens round her feet and stays, fireflies that
   find what is lost, and sky lanterns for the festival
-- 338 unit tests, two browser suites including a scripted playthrough
+- 345 unit tests, two browser suites including a scripted playthrough
 
 Payload today: 0.3 MB gzipped JS, 7.4 MB of models, 16.5 MB for the VRM plus
 0.5 MB of captured clips, 2.2 MB of audio. Grass, trees, leaf textures, sky

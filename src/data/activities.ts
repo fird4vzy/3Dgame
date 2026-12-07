@@ -159,7 +159,8 @@ export const SOUVENIRS: SouvenirDef[] = [
     name: 'Spinning Top',
     note: 'Still painted in three colours that become one when it spins.',
     hint: 'Halfway up the long climb to the lighthouse.',
-    at: { lat: 80, lon: -110 },
+    // Beside the stone path, halfway between its lanterns (docs/38).
+    at: { lat: 82.43, lon: -79.75 },
     shape: 'top',
     colour: '#e0a030',
   },
@@ -302,8 +303,14 @@ export const SMALL_TALK: Record<string, SmallTalk> = {
     lit: ['You can see the gate from here now. She always said you would.'],
   },
   bea: {
-    dark: ['It is a long way up for a short conversation. Sit a minute.'],
-    lit: ['From the gallery you can count every lamp on the planet. I have.'],
+    dark: [
+      'It is a long way up for a short conversation. Sit a minute.',
+      'The kettle is always on. The tower is cold, and the stairs are long.',
+    ],
+    lit: [
+      'From the gallery you can count every lamp on the planet. I have.',
+      'I sleep down here now. Since you came, the lamp keeps itself.',
+    ],
   },
 };
 

@@ -58,12 +58,35 @@ export interface ShrinePrecinct {
   path: { from: THREE.Vector3; to: THREE.Vector3 };
 }
 
+/**
+ * The way up to the lighthouse (docs/38): a stone path from the side the
+ * courier arrives from to the tower's door, past the keeper's cottage, with
+ * the Spire's lamps along it and a pair of stone lanterns where it begins and
+ * where it reaches the tower.
+ */
+export interface SpireApproach {
+  /** Which way the tower's door faces, about the surface normal. */
+  doorYaw: number;
+  /** Its corners, from where it leaves the open ground to the tower's door. */
+  path: THREE.Vector3[];
+  /** From the path to the keeper's door. */
+  branch: { from: THREE.Vector3; to: THREE.Vector3 };
+  /** Stone lanterns, in pairs. */
+  lanterns: THREE.Vector3[];
+  /** Bea at home: at her door, looking down the path the way visitors come. */
+  beaHome: Placed;
+  /** Bea waiting for the last lumen: at the tower's door, facing down the path. */
+  beaTower: Placed;
+}
+
 export interface WorldLayout {
   districts: Map<DistrictId, DistrictLayout>;
   shrine: ShrinePrecinct;
   lighthouse: THREE.Vector3;
-  /** The lighthouse keeper's cottage, a few steps from the tower, its door turned to it. */
+  /** The lighthouse keeper's cottage, beside the path up to the tower, its door turned to it. */
   keeper: Placed;
+  /** The way up to the lighthouse, and where Bea stands at either end of it (docs/38). */
+  approach: SpireApproach;
   /**
    * Tidebreak's landmark: a torii standing in the shallows off its shore,
    * facing the land. Null only if the district has no water within reach.
@@ -140,27 +163,236 @@ function planShrine(taken: THREE.Vector3[]): ShrinePrecinct {
   return { gates, lanterns, hall, momiji, sakura, path: { from: at(20), to: at(0) } };
 }
 
-/**
- * The lighthouse keeper's cottage (docs/37): eight and a half metres out from
- * the tower, its door (the model's +Z) turned to face it, so the walk from
- * one to the other is a few steps across level ground. On whichever side of
- * the tower is furthest from anything already placed: the districts are wide,
- * and the Landing's houses reach to within ten metres of the lighthouse.
- */
-function planKeeper(lighthouse: THREE.Vector3, avoid: readonly THREE.Vector3[]): Placed {
-  const { along, side } = frameAt(lighthouse);
-  let best = { position: lighthouse.clone(), clearance: -1 };
-  for (let i = 0; i < 24; i++) {
-    const angle = (i / 24) * Math.PI * 2;
-    const out = along.clone().multiplyScalar(Math.cos(angle)).addScaledVector(side, Math.sin(angle));
-    const position = onGround(lighthouse.clone().addScaledVector(out, 8.5));
-    let clearance = Infinity;
-    for (const point of avoid) clearance = Math.min(clearance, point.distanceTo(position));
-    if (clearance > best.clearance) best = { position, clearance };
+/** A point `metres` along a polyline, and which way the line runs there. */
+function alongPolyline(points: readonly THREE.Vector3[], metres: number): { at: THREE.Vector3; ahead: THREE.Vector3 } {
+  let left = metres;
+  for (let i = 0; i < points.length - 1; i++) {
+    const from = points[i]!;
+    const to = points[i + 1]!;
+    const length = from.distanceTo(to);
+    if (left <= length || i === points.length - 2) {
+      const t = Math.min(1, left / Math.max(length, 1e-6));
+      return { at: from.clone().lerp(to, t), ahead: to.clone().sub(from).normalize() };
+    }
+    left -= length;
   }
-  const here = frameAt(best.position);
-  const toTower = lighthouse.clone().sub(best.position).projectOnPlane(here.up).normalize();
-  return { position: best.position, yaw: Math.atan2(toTower.dot(here.side), toTower.dot(here.along)) };
+  return { at: points[0]!.clone(), ahead: new THREE.Vector3(1, 0, 0) };
+}
+
+function facing(from: THREE.Vector3, toward: THREE.Vector3): Placed {
+  const here = frameAt(from);
+  const direction = toward.clone().sub(from).projectOnPlane(here.up).normalize();
+  return { position: from, yaw: Math.atan2(direction.dot(here.side), direction.dot(here.along)) };
+}
+
+/** How far `point` is from the segment `from`–`to`. */
+function offSegment(point: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3): number {
+  return new THREE.Line3(from, to).closestPointToPoint(point, true, new THREE.Vector3()).distanceTo(point);
+}
+
+function polylineLength(points: readonly THREE.Vector3[]): number {
+  let length = 0;
+  for (let i = 1; i < points.length; i++) length += points[i]!.distanceTo(points[i - 1]!);
+  return length;
+}
+
+/** Points along a polyline every `step` metres, both ends included. */
+function samplePolyline(points: readonly THREE.Vector3[], step: number): THREE.Vector3[] {
+  const length = polylineLength(points);
+  const samples: THREE.Vector3[] = [];
+  for (let d = 0; d < length; d += step) samples.push(alongPolyline(points, d).at);
+  samples.push(points[points.length - 1]!.clone());
+  return samples;
+}
+
+/** Something already standing, and how far out from its middle it reaches. */
+interface Footprint {
+  at: THREE.Vector3;
+  reach: number;
+}
+
+/** The path's middle to the edge of any house, stall or lamp: half the path and a pace. */
+const PATH_CLEAR = 1.8;
+/** The cottage's middle to the edge of any of them: half the cottage and a lane. */
+const COTTAGE_CLEAR = 4;
+/** The cottage's middle from the path's: its front wall a pace off the stones. */
+const COTTAGE_OFF = 4.6;
+/** The cottage's middle to its door step. */
+const COTTAGE_DEPTH = 2.9;
+
+/**
+ * Lay out the lighthouse's grounds (docs/37, docs/38): which way the tower's
+ * door faces, the stone path from it toward the Landing, where the courier
+ * arrives from, and the keeper's cottage beside that path, its door to the
+ * stones.
+ *
+ * The Landing's houses reach to within ten metres of the tower, on the very
+ * side the path has to leave by, so the three are chosen together. Every
+ * door bearing is tried against every way in within a quarter turn of the
+ * Landing's line, the path running out of the door, bending once and away; a
+ * way counts if it stays out of the sea, passes every house, stall and lamp
+ * with a pace to spare, and leaves room beside it for the cottage. Of those,
+ * the one that comes most nearly from the Landing and bends least.
+ *
+ * The Spire's lamps stand along the path on alternate sides, and one by the
+ * keeper's door.
+ */
+function planSpire(
+  lighthouse: THREE.Vector3,
+  lampCount: number,
+  standing: readonly Footprint[],
+): { keeper: Placed; approach: SpireApproach; lamps: THREE.Vector3[]; taken: THREE.Vector3[] } {
+  const { up, along, side } = frameAt(lighthouse);
+  const heading = (yaw: number): THREE.Vector3 =>
+    along.clone().multiplyScalar(Math.cos(yaw)).addScaledVector(side, Math.sin(yaw));
+  const out = (yaw: number, metres: number): THREE.Vector3 =>
+    onGround(lighthouse.clone().addScaledVector(heading(yaw), metres));
+  const wrap = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
+  const dry = (point: THREE.Vector3): boolean => PlanetTerrain.heightAt(point) > SEA_LEVEL_RADIUS + 0.5;
+
+  const near = standing.filter((thing) => thing.at.distanceTo(lighthouse) < 50);
+  /** From `point` to the edge of whatever stands nearest it. */
+  const clearance = (point: THREE.Vector3): number => {
+    let nearest = Infinity;
+    for (const thing of near) nearest = Math.min(nearest, thing.at.distanceTo(point) - thing.reach);
+    return nearest;
+  };
+
+  const toLanding = districtCentre('landing').sub(lighthouse).projectOnPlane(up);
+  const landingYaw = Math.atan2(toLanding.dot(side), toLanding.dot(along));
+
+  // Out of the door, a bend halfway round to the way in, and away.
+  const route = (doorYaw: number, wayYaw: number): THREE.Vector3[] => {
+    const bendYaw = doorYaw + wrap(wayYaw - doorYaw) / 2;
+    return [out(wayYaw, 20), out(bendYaw, 11), out(doorYaw, 6.5), out(doorYaw, 3.4)];
+  };
+
+  // The cottage a little way down the path from the tower, on whichever side
+  // has more room.
+  interface Cottage {
+    position: THREE.Vector3;
+    /** The point on the path its door looks at. */
+    gate: THREE.Vector3;
+    metres: number;
+    clear: number;
+  }
+  const cottageBeside = (path: THREE.Vector3[], samples: THREE.Vector3[]): Cottage | null => {
+    const outward = [...path].reverse();
+    let best: Cottage | null = null;
+    for (const metres of [5, 7, 9, 11]) {
+      const { at, ahead } = alongPolyline(outward, metres);
+      const aside = at.clone().normalize().cross(ahead).normalize();
+      for (const sign of [1, -1]) {
+        const position = onGround(at.clone().addScaledVector(aside, sign * COTTAGE_OFF));
+        if (!dry(position) || position.distanceTo(lighthouse) < 8) continue;
+        // Not on the inside of the bend, where another stretch of the path runs.
+        if (samples.some((point) => point.distanceTo(position) < COTTAGE_OFF - 0.2)) continue;
+        const clear = clearance(position);
+        if (!best || clear > best.clear) best = { position, gate: at, metres, clear };
+      }
+    }
+    return best;
+  };
+
+  let chosen: { doorYaw: number; path: THREE.Vector3[]; cottage: Cottage; good: boolean; cost: number; score: number } | null =
+    null;
+  for (let i = 0; i < 24; i++) {
+    const doorYaw = (i / 24) * Math.PI * 2;
+    for (let turn = -9; turn <= 9; turn++) {
+      const wayYaw = landingYaw + turn * 0.17;
+      const bend = Math.abs(wrap(wayYaw - doorYaw));
+      // A way in that doubles back round the tower is not a way in.
+      if (bend > 1.9) continue;
+      const cost = Math.abs(turn * 0.17) + 0.5 * bend;
+      if (chosen?.good && cost >= chosen.cost) continue;
+      const path = route(doorYaw, wayYaw);
+      const samples = samplePolyline(path, 1);
+      let clear = Infinity;
+      for (const point of samples) clear = Math.min(clear, clearance(point));
+      // No better than the way in hand: not worth looking for the sea or the cottage.
+      if (chosen && clear < PATH_CLEAR && (chosen.good || clear / PATH_CLEAR <= chosen.score)) continue;
+      if (!samples.every(dry)) continue;
+      const cottage = cottageBeside(path, samples);
+      if (!cottage) continue;
+      const good = clear >= PATH_CLEAR && cottage.clear >= COTTAGE_CLEAR;
+      const score = Math.min(clear / PATH_CLEAR, cottage.clear / COTTAGE_CLEAR);
+      if (!chosen || (good ? !chosen.good || cost < chosen.cost : !chosen.good && score > chosen.score)) {
+        chosen = { doorYaw, path, cottage, good, cost, score };
+      }
+    }
+  }
+  if (!chosen) {
+    // Nowhere dry: keep the old straight way out of a door facing `along`.
+    const path = route(0, landingYaw);
+    const position = out(Math.PI / 2, 8.5);
+    chosen = { doorYaw: 0, path, cottage: { position, gate: path[2]!, metres: 3, clear: 0 }, good: false, cost: 0, score: 0 };
+  }
+  const { doorYaw, path, cottage } = chosen;
+  const outward = [...path].reverse();
+  const length = polylineLength(path);
+
+  // The cottage faces the stones; its door step is half its depth out.
+  const keeper = facing(cottage.position, cottage.gate);
+  const keeperUp = cottage.position.clone().normalize();
+  const toPath = cottage.gate.clone().sub(cottage.position).projectOnPlane(keeperUp).normalize();
+  const keeperStep = onGround(cottage.position.clone().addScaledVector(toPath, COTTAGE_DEPTH));
+  const branch = { from: cottage.gate.clone(), to: keeperStep };
+
+  // Stone lanterns: a pair where the path leaves the open ground, and a pair
+  // either side of the tower's door.
+  const lanterns: THREE.Vector3[] = [];
+  const pair = (at: THREE.Vector3, ahead: THREE.Vector3, apart: number): void => {
+    const aside = at.clone().normalize().cross(ahead).normalize();
+    lanterns.push(onGround(at.clone().addScaledVector(aside, apart)), onGround(at.clone().addScaledVector(aside, -apart)));
+  };
+  pair(path[0]!, path[1]!.clone().sub(path[0]!).normalize(), 1.7);
+  pair(out(doorYaw, 4.5), heading(doorYaw), 1.9);
+
+  // A lamp by the keeper's door, and the rest from the tower outward, evenly,
+  // on alternate sides; one that would stand in the keeper's branch or crowd
+  // the lamp at her door goes to the other side.
+  const besideStep = keeperUp.clone().cross(toPath).normalize();
+  const doorLamp = onGround(keeperStep.clone().addScaledVector(besideStep, 1.6).addScaledVector(toPath, -0.3));
+  const fits = (lamp: THREE.Vector3): boolean =>
+    offSegment(lamp, branch.from, branch.to) >= 1.3 && lamp.distanceTo(doorLamp) >= 2.2;
+  const lamps: THREE.Vector3[] = [];
+  const count = Math.max(1, lampCount - 1);
+  const first = 3.5;
+  const last = Math.max(first, length - 3);
+  for (let i = 0; i < count; i++) {
+    const metres = count === 1 ? first : first + ((last - first) * i) / (count - 1);
+    const { at, ahead } = alongPolyline(outward, metres);
+    const aside = at.clone().normalize().cross(ahead).normalize();
+    const side = i % 2 === 0 ? 1.4 : -1.4;
+    let lamp = at.clone().addScaledVector(aside, side);
+    if (!fits(lamp)) lamp = at.clone().addScaledVector(aside, -side);
+    lamps.push(onGround(lamp));
+  }
+  lamps.push(doorLamp);
+
+  // Bea at her door, looking down the path toward whoever is coming; at the
+  // tower, in front of its door, looking the same way.
+  const beaHome = facing(
+    onGround(keeperStep.clone().addScaledVector(toPath, 0.7)),
+    alongPolyline(outward, cottage.metres + 6).at,
+  );
+  const beaTower = facing(out(doorYaw, 4.6), out(doorYaw, 9));
+
+  // Nothing scattered across the path, the lamps, the lanterns, the cottage
+  // or where Bea stands.
+  const taken: THREE.Vector3[] = [...lamps, ...lanterns, beaHome.position, beaTower.position, keeperStep];
+  for (const corner of [along, side, along.clone().negate(), side.clone().negate()]) {
+    taken.push(onGround(cottage.position.clone().addScaledVector(corner, 2.2)));
+  }
+  taken.push(...samplePolyline(path, 1.5));
+  for (let t = 0; t <= 1; t += 0.25) taken.push(branch.from.clone().lerp(branch.to, t));
+
+  return {
+    keeper,
+    approach: { doorYaw, path, branch, lanterns, beaHome, beaTower },
+    lamps,
+    taken,
+  };
 }
 
 /**
@@ -315,6 +547,8 @@ export function planWorld(): WorldLayout {
   const paths: TerrainPath[] = [];
   const districts = new Map<DistrictId, DistrictLayout>();
   const everything: THREE.Vector3[] = [];
+  // The same, with how far each reaches: what the Spire's path threads between.
+  const standing: Footprint[] = [];
 
   // The shrine first: it is authored, and the wood's trees have to keep out of
   // its way rather than the other way round.
@@ -326,6 +560,8 @@ export function planWorld(): WorldLayout {
 
   const lighthouse = districtCentre('spire');
   let keeper: Placed = { position: lighthouse.clone(), yaw: 0 };
+  let approach: SpireApproach | null = null;
+  let approachLamps: THREE.Vector3[] = [];
 
   for (const def of DISTRICTS) {
     const centre = districtCentre(def.id);
@@ -334,23 +570,27 @@ export function planWorld(): WorldLayout {
     let avoid: THREE.Vector3[] = [];
     if (def.id === 'spire') {
       // The Spire is laid out last, round what the others put near it: the
-      // keeper's cottage on the tower's clearest side, and its rocks kept off
-      // every house, lamp and stall already standing (docs/37).
-      keeper = planKeeper(lighthouse, everything);
+      // path and the keeper's cottage threaded between the Landing's houses
+      // (docs/38), and its rocks kept off every house, lamp and stall already
+      // standing (docs/37).
+      const planned = planSpire(lighthouse, def.lampCount + 1, standing);
+      keeper = planned.keeper;
       pads.push(PlanetTerrain.padAt(keeper.position, 2.6, 5.5));
-      taken.push(lighthouse, keeper.position);
+      approach = planned.approach;
+      approachLamps = planned.lamps;
+      taken.push(lighthouse, keeper.position, ...planned.taken);
       avoid = everything.slice();
+      for (let i = 0; i < approach.path.length - 1; i++) {
+        paths.push({ from: approach.path[i]!, to: approach.path[i + 1]!, width: 0.85 });
+      }
+      paths.push({ from: approach.branch.from, to: approach.branch.to, width: 0.65 });
     }
 
-    const lamps = scatterAround(
-      centre,
-      def.lampCount,
-      def.radius * 0.55,
-      def.id.length * 977,
-      undefined,
-      3,
-      [...taken, ...avoid],
-    );
+    // The Spire's lamps line its path (planSpire); everyone else's are scattered.
+    const lamps =
+      def.id === 'spire'
+        ? approachLamps
+        : scatterAround(centre, def.lampCount, def.radius * 0.55, def.id.length * 977, undefined, 3, [...taken, ...avoid]);
     taken.push(...lamps);
 
     // 4 m apart: a cottage is about 4 m across, so this states "do not
@@ -381,6 +621,14 @@ export function planWorld(): WorldLayout {
 
     districts.set(def.id, { lamps, props, village, cover });
     everything.push(...taken);
+    // A Landing house is up to seven metres across at the eaves; a tree, a
+    // pipe or a hut about five; a stall or a bench three; a lamp a post.
+    standing.push(
+      ...lamps.map((at) => ({ at, reach: 0.4 })),
+      ...props.map((at) => ({ at, reach: def.id === 'landing' ? 3.5 : 2.5 })),
+      ...village.map((at) => ({ at, reach: 1.5 })),
+    );
+    if (def.id === 'bramblewood') standing.push(...shrineTaken.map((at) => ({ at, reach: 2.5 })));
 
     // Level ground under anything with a footprint. The Landing's houses are
     // up to seven metres across; a stall is two.
@@ -424,9 +672,16 @@ export function planWorld(): WorldLayout {
   shrine.sakura.forEach(settle);
   settle(lighthouse);
   settle(keeper.position);
+  if (!approach) throw new Error('[layout] the Spire has no approach');
+  approach.path.forEach(settle);
+  settle(approach.branch.from);
+  settle(approach.branch.to);
+  approach.lanterns.forEach(settle);
+  settle(approach.beaHome.position);
+  settle(approach.beaTower.position);
   wilderness.trees.forEach((list) => list.forEach(settle));
   wilderness.rocks.forEach(settle);
   wilderness.cover.forEach(settle);
 
-  return { districts, shrine, lighthouse, keeper, seaTorii, vents, wilderness };
+  return { districts, shrine, lighthouse, keeper, approach, seaTorii, vents, wilderness };
 }

@@ -93,6 +93,8 @@ const _shelterPos = new THREE.Vector3();
 const _shelterQuat = new THREE.Quaternion();
 const _shelterScale = new THREE.Vector3();
 const _rainUp = new THREE.Vector3();
+const _beaAt = new THREE.Vector3();
+const _beaUp = new THREE.Vector3();
 const _dripUp = new THREE.Vector3();
 const _dripAt = new THREE.Vector3();
 const DUSK_TINT = new THREE.Color('#7f8aa8');
@@ -175,6 +177,12 @@ export class PlanetScene implements IScene {
   private readonly shelters: Shelter[] = [];
   /** Seconds to the next drop off a roof. */
   private dripClock = 1;
+  /** Where each resident's interaction point is, so a resident can move with it. */
+  private readonly npcSpots = new Map<string, THREE.Vector3>();
+  /** Seconds to Bea's next look at where she ought to be. */
+  private beaClock = 0;
+  /** Bea has been put somewhere at least once (the first time is unseen by definition). */
+  private beaPlaced = false;
   /** Houses whose painted windows light at night, and the district each belongs to. */
   private readonly windowGlows: Array<{ glow: WindowGlow; district: DistrictId }> = [];
   /** The spells in the world: the thread, the meadows, the light at her feet. */
@@ -791,6 +799,7 @@ export class PlanetScene implements IScene {
     this.updateParcelVisual(dt);
     this.updateLighthouse();
     this.updateWindows();
+    this.updateBea(dt);
     this.updateSteam(dt);
     this.updateSky();
     this.particles.update(dt, this.renderer.camera);
@@ -1134,9 +1143,9 @@ export class PlanetScene implements IScene {
         });
       } else if (def.id === 'spire') {
         // The Spire (docs/37): weathered sea stacks and boulders round the
-        // lighthouse, bedded into the slope, and the keeper's cottage a few
-        // steps from the tower. Low enough, all of it, that the tower still
-        // rules the headland.
+        // lighthouse, bedded into the slope, and the keeper's cottage beside
+        // the path up to the tower (docs/38). Low enough, all of it, that the
+        // tower still rules the headland.
         // Tall stacks on the headland only, near the tower; out where the
         // Spire's ground runs into its neighbours', low boulders.
         const tower = this.layout.lighthouse;
@@ -1154,6 +1163,9 @@ export class PlanetScene implements IScene {
           { yaws: [keeper.yaw], scaleJitter: 0 },
           'spire',
         );
+        // Stone lanterns where the path to the tower begins and either side
+        // of the tower's door (docs/38); the district's own lamps line it.
+        void this.addImportedProp('ishidoro', this.layout.approach.lanterns, 1.5, 3319, { scaleJitter: 0 });
       } else {
         for (const mesh of buildDistrictProps(def.id, propSpots, def.id.length * 331)) {
           this.world.scene.add(mesh);
@@ -1233,11 +1245,12 @@ export class PlanetScene implements IScene {
     void this.loadVillagerModels();
 
     // The Spire's lighthouse: tall enough to crest the horizon from outside its
-    // own district, which is what makes the final delivery navigable.
+    // own district, which is what makes the final delivery navigable. Its door
+    // turned to the path up to it (docs/38).
     const spirePoint = this.layout.lighthouse;
     const { group, lamp, light } = buildLighthouse();
     group.position.copy(spirePoint);
-    group.quaternion.copy(surfaceQuaternion(spirePoint));
+    group.quaternion.copy(surfaceQuaternion(spirePoint, this.layout.approach.doorYaw));
     this.world.scene.add(group);
     this.lighthouse = { lamp, light };
 
@@ -1346,6 +1359,7 @@ export class PlanetScene implements IScene {
       this.cullables.push(body);
       this.npcObjects.set(npc.id, body);
 
+      this.npcSpots.set(npc.id, position);
       this.interaction.register({
         id: `npc_${npc.id}`,
         position,
@@ -1681,6 +1695,33 @@ export class PlanetScene implements IScene {
       brightness,
       this.renderer.renderer.domElement.height,
     );
+  }
+
+  /**
+   * Bea keeps the lighthouse. While the courier carries her the last lumen she
+   * waits at the tower's door, as the contract says; the rest of the time she
+   * is at home, at her cottage door (docs/38). She only ever moves while the
+   * courier is out of sight of both places, so nobody sees her blink across.
+   */
+  private updateBea(dt: number): void {
+    this.beaClock -= dt;
+    if (this.beaClock > 0) return;
+    this.beaClock = 1;
+    const body = this.npcObjects.get('bea');
+    const spot = this.npcSpots.get('bea');
+    if (!body || !spot) return;
+    const waiting = this.quests.active?.def.recipient === 'bea';
+    const place = waiting ? this.layout.approach.beaTower : this.layout.approach.beaHome;
+    _beaAt.copy(place.position).addScaledVector(_beaUp.copy(place.position).normalize(), 0.05);
+    if (body.position.distanceToSquared(_beaAt) < 0.01) return;
+    const her = this.controller.smoothedPosition;
+    const unseen = her.distanceTo(body.position) > 20 && her.distanceTo(_beaAt) > 20;
+    if (this.beaPlaced && !unseen) return;
+    body.position.copy(_beaAt);
+    body.quaternion.copy(surfaceQuaternion(_beaAt, place.yaw));
+    spot.copy(_beaAt);
+    this.interaction.moved('npc_bea');
+    this.beaPlaced = true;
   }
 
   /** Windows light as the sun goes down, in the districts that are lit. */
