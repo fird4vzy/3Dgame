@@ -142,6 +142,14 @@ export class SoundBoard {
       this.playAt('sfx_drip', position, { volume: 0.32, pitchVariation: 3, priority: 0 });
     });
 
+    // The pond (docs/40). Each frog a little different: they are not one voice.
+    this.bus.on('wildlife:croak', (position) => {
+      this.playAt('sfx_frog', position, { volume: 0.42, pitchVariation: 3.5, priority: 0 });
+    });
+    this.bus.on('wildlife:plop', (position) => {
+      this.playAt('sfx_plop', position, { volume: 0.4, pitchVariation: 2.5, priority: 0 });
+    });
+
     this.bus.on('player:jumped', () => {
       this.play('sfx_jump', { volume: 0.5, pitchVariation: 1.5, priority: 1 });
     });

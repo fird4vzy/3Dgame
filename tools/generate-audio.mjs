@@ -335,6 +335,44 @@ function drip() {
   return normalise(out, 0.45);
 }
 
+/**
+ * A tree frog by the water (docs/40): a two-note "kerok", each note a quick
+ * train of clicks through a nasal tone. The click rate, about sixty a second,
+ * is what makes it a frog rather than a duck; the second note sits higher.
+ */
+function frog() {
+  const out = sfxBuffer(0.42);
+  const croak = (start, duration, frequency, gain) => {
+    const from = Math.floor(start * SAMPLE_RATE);
+    const to = Math.min(out.length, Math.floor((start + duration) * SAMPLE_RATE));
+    let phase = 0;
+    for (let i = from; i < to; i++) {
+      const t = (i - from) / SAMPLE_RATE;
+      const k = t / duration;
+      // Pushed out quickly, trailing off.
+      const env = Math.min(1, k / 0.12) * Math.pow(1 - k, 1.2);
+      // The throat clicking shut.
+      const pulse = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * 62 * t), 3);
+      // The pitch bends up through each note.
+      phase += (2 * Math.PI * frequency * (1 + 0.12 * k)) / SAMPLE_RATE;
+      const tone = Math.sin(phase) * 0.6 + Math.sin(phase * 2) * 0.3 + Math.sin(phase * 3) * 0.15;
+      out[i] += tone * pulse * env * gain;
+    }
+  };
+  croak(0, 0.13, 380, 0.5);
+  croak(0.18, 0.15, 430, 0.55);
+  return normalise(out, 0.5);
+}
+
+/** Something small going into water (docs/40): a frog's dive, a koi's tail. */
+function plop() {
+  const out = sfxBuffer(0.3);
+  sweep(out, { start: 0, duration: 0.08, from: 1100, to: 380, gain: 0.35, wave: 'sine', env: [0.002, 0.04, 0.2, 0.04] });
+  noiseBurst(out, { start: 0.01, duration: 0.16, gain: 0.12, lowpass: 0.5, highpass: 0.4 });
+  noiseBurst(out, { start: 0.06, duration: 0.05, gain: 0.04, lowpass: 0.8, highpass: 0.6 });
+  return normalise(out, 0.45);
+}
+
 function jump() {
   const out = sfxBuffer(0.3);
   for (let i = 0; i < 3; i++) {
@@ -701,6 +739,8 @@ const SFX = {
   sfx_footstep_metal: () => footstep(0.9, 0.85, 0.18),
   sfx_footstep_wet: footstepWet,
   sfx_drip: drip,
+  sfx_frog: frog,
+  sfx_plop: plop,
   sfx_jump: jump,
   sfx_land_soft: () => land(false),
   sfx_land_hard: () => land(true),

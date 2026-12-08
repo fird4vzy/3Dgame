@@ -17,6 +17,10 @@ Everything lives in `src/data/content.ts` (`DISTRICTS`, NPCs, `ContractDef`s wit
 - Dialogue tone: cozy, short lines, no exposition dumps. Speaker names must match NPC `displayName`.
 - Residents get a model by **role**, not at random (`PlanetScene` resident loading).
 
+## Creatures
+
+Koi ponds are `PONDS` in `src/data/wildlife.ts` (lat/lon, koi, frogs): a pond must be water 0.4–2.5 m deep with two metres of it all round and a bank within five, which is rare here, so pick one from a scan (docs/40) and let `tests/unit/wildlife.test.ts` confirm it. Frogs find their own bank spots near the koi; butterflies get two gardens per district, kept off houses. Behaviour (how shy each kind is, when frogs sing, when butterflies are out) is in `game/world/Wildlife.ts`.
+
 ## Every line in Russian too
 
 The game ships in English and Russian (docs/39). The data files stay in English; `src/data/locales/ru.ts` holds the Russian for every name, hint, note and line **by id**, and `localiseContent` lays it over the data at boot. A new district, resident, contract, stamp, keepsake, postcard, course, small-talk line, rank or spell needs its Russian entry there, or `tests/unit/i18n.test.ts` fails. The courier is a woman: whoever speaks to her says «пришла», «несла».

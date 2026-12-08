@@ -107,6 +107,12 @@ data is authored in.
 - **In English and Russian** ([`docs/39`](docs/39-beas-own-face-and-the-game-in-russian.md)):
   every screen, prompt and line of the story, in the browser's language or
   the one chosen in Settings; `?lang=en` or `?lang=ru` in the address pins it
+- **Koi, frogs and butterflies** ([`docs/40`](docs/40-koi-frogs-and-butterflies.md)):
+  koi just under the surface of four ponds that dart off as she comes to the
+  bank, frogs on the banks that hop away from her feet (into the water, if
+  that is the way) and sing at night and in the rain, and butterflies over
+  every district by day that lift off as she passes and come to the meadows
+  she sows
 - **The festival**: the last delivery runs the day on to the golden hour, and
   every evening after that there are fireworks over the mountain and the
   residents let sky lanterns go
@@ -114,9 +120,9 @@ data is authored in.
   round: a thread of light to whoever is waiting, a feather-light jump onto
   the roofs, a meadow that opens round her feet and stays, fireflies that
   find what is lost, and sky lanterns for the festival
-- 353 unit tests, two browser suites including a scripted playthrough
+- 361 unit tests, two browser suites including a scripted playthrough
 
-Payload today: 0.3 MB gzipped JS, 7.4 MB of models, 16.5 MB for the VRM plus
+Payload today: 0.3 MB gzipped JS, 7.6 MB of models, 16.5 MB for the VRM plus
 0.5 MB of captured clips, 2.2 MB of audio. Grass, trees, leaf textures, sky
 and water are all generated at load. The 2.9 MB Meshy heroine is only
 fetched if the VRM fails to load.

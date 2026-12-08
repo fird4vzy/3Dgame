@@ -176,6 +176,18 @@
           "type": "audio",
           "url": "assets/audio/sfx/sfx_drip.{ext}",
           "bytes": 2604
+        },
+        {
+          "id": "sfx_frog",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_frog.{ext}",
+          "bytes": 6069
+        },
+        {
+          "id": "sfx_plop",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_plop.{ext}",
+          "bytes": 2603
         }
       ]
     },

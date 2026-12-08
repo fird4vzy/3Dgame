@@ -56,6 +56,7 @@ import {
 } from '@game/entities/districtProps';
 import { buildGroundCover } from '@game/entities/groundCover';
 import { Cats, catSpots } from '@game/entities/cats';
+import { Wildlife, planWildlife } from '@game/world/Wildlife';
 import { loadInstancedProp, type InstancedPropOptions } from '@engine/render/instancedProp';
 import { loadStylisedModel } from '@engine/render/stylise';
 import { createStarfield } from '@game/world/Skydome';
@@ -249,6 +250,8 @@ export class PlanetScene implements IScene {
   }> = [];
   private villagerSway = 0;
   private cats: Cats | null = null;
+  /** Koi, frogs and butterflies (docs/40). */
+  private wildlife: Wildlife | null = null;
   /** Where everything goes, decided before the ground was built. */
   private layout!: WorldLayout;
   private fireflies!: Fireflies;
@@ -629,6 +632,11 @@ export class PlanetScene implements IScene {
    * clock itself, not the sky, which is drawn a step later in the frame: after
    * a jump in the hour the dial would paint the old sky.
    */
+  /** What the day is like for the creatures: whether the sun is up, the dark, the rain. */
+  private get wildlifeConditions(): { sunHeight: number; night: number; rain: number } {
+    return { sunHeight: this.environment.sunHeight, night: this.environment.night, rain: this.weather.state.rain };
+  }
+
   get dayReading(): { hour: number; sunHeight: number; cloud: number; rain: number } {
     const hour = this.clock.hour;
     const { cloud, rain } = this.weather.state;
@@ -795,6 +803,7 @@ export class PlanetScene implements IScene {
     if (this.obstaclesDirty && this.obstacleClock > 0.5) this.flushObstacles();
     this.grass?.update(dt, this.controller.smoothedPosition, this.renderer.camera);
     this.cats?.update(dt, this.player.object3D.position, this.renderer.camera.position);
+    this.wildlife?.update(dt, this.player.object3D.position, this.renderer.camera.position, this.wildlifeConditions);
     this.updateFireflies(dt);
     this.updatePetals(dt);
     this.updateParcelVisual(dt);
@@ -1243,6 +1252,16 @@ export class PlanetScene implements IScene {
     // blink every cat out at once.
     void this.cats.load(import.meta.env.BASE_URL);
     this.registerCats();
+
+    // Koi in the shallows, frogs on their banks, butterflies over the
+    // districts' open ground (docs/40). Like the cats, never waited for.
+    this.wildlife = new Wildlife(planWildlife(this.layout), this.bus);
+    this.world.scene.add(this.wildlife.group);
+    void this.wildlife.load(import.meta.env.BASE_URL);
+    // A meadow sown in sunshine draws butterflies to it.
+    this.bus.on('spell:cast', ({ id }) => {
+      if (id === 'meadow') this.wildlife?.attract(this.player.object3D.position, this.wildlifeConditions);
+    });
     void this.loadVillagerModels();
 
     // The Spire's lighthouse: tall enough to crest the horizon from outside its

@@ -63,3 +63,9 @@ The Spire's `keeper_cottage` (concept in `tools/concepts/`), `sea_stack` and
 keeper (`villager_bea`, concept `tools/concepts/bea.png`, docs/39). A resident
 is a standing figure with no bones, like the others: 4–5k triangles and a 512
 map, at a person's proportions beside the courier.
+
+The `koi`, `frog` and `butterfly` are small props, so text-to-3D was enough:
+about 1,300 triangles each (540 for the butterfly) and a 512 map (docs/40).
+They are drawn by `game/world/Wildlife.ts`, not `addImportedProp`: they move.
+The butterfly arrives standing on its tail, wings in the picture plane, and
+is laid flat at load.
