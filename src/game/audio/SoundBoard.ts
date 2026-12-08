@@ -142,6 +142,11 @@ export class SoundBoard {
       this.playAt('sfx_drip', position, { volume: 0.32, pitchVariation: 3, priority: 0 });
     });
 
+    // Thunder (docs/41): a near one loud and a far one a low roll.
+    this.bus.on('weather:thunder', ({ distance }) => {
+      this.play('sfx_thunder', { volume: 0.95 - distance * 0.55, pitchVariation: 3, priority: 2 });
+    });
+
     // The pond (docs/40). Each frog a little different: they are not one voice.
     this.bus.on('wildlife:croak', (position) => {
       this.playAt('sfx_frog', position, { volume: 0.42, pitchVariation: 3.5, priority: 0 });

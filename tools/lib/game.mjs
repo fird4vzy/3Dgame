@@ -31,25 +31,23 @@ export async function openGame(
 ) {
   // `quality`: low, medium or high, as `?quality=` would force it. `lang`: the
   // game follows the browser's language, and Playwright's Chrome reports the
-  // machine's (ru-RU here), so the tools pin one; the buttons below are found
-  // by their English labels.
+  // machine's (ru-RU here), so the tools pin one: English unless asked. The
+  // buttons below are found by where they are, not what they say, so either
+  // language opens.
   const query = new URLSearchParams({ lang, ...(quality ? { quality } : {}) });
   await page.goto(`http://localhost:${port}/?${query}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__lumenpost?.scene?.playerCharacter, null, { timeout: 120000 });
-  await page.evaluate(() => {
-    const button = [...document.querySelectorAll('button')].find((b) => /^(Begin|Continue)$/.test(b.textContent.trim()));
-    button?.click();
-  });
+  // The menu's first, primary button: Begin, or Continue once there is a save.
+  await page.evaluate(() => document.querySelector('.lp-btn--primary')?.click());
   await page.waitForFunction(() => !window.__lumenpost.scene.isMenuMode, null, { timeout: 20000 });
   // The intro arrives with the iris, a moment after the world: keep pressing
   // until the world runs (a save that has seen the intro has none).
   await page.waitForFunction(
     () => {
       if (!window.__lumenpost.scene.paused) return true;
-      const button = [...document.querySelectorAll('button')].find(
-        (b) => b.textContent.trim() === 'Step off the boat' && b.offsetParent,
-      );
-      button?.click();
+      // The intro's one button: "Step off the boat".
+      const button = document.querySelector('.lp-intro-foot .lp-btn--primary');
+      if (button?.offsetParent) button.click();
       return false;
     },
     null,

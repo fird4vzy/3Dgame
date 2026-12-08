@@ -111,6 +111,8 @@ export interface EventMap {
   'festival:burst': Vec3Like;
   /** A drop off a roof's edge, after rain (docs/36). */
   'weather:drip': Vec3Like;
+  /** Thunder reaches her: how far the strike was, 0 near to 1 far (docs/41). */
+  'weather:thunder': { distance: number };
   /** A frog sang there (docs/40). */
   'wildlife:croak': Vec3Like;
   /** Something small went into the water there: a frog's dive, a koi's tail. */

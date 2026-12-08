@@ -188,6 +188,12 @@
           "type": "audio",
           "url": "assets/audio/sfx/sfx_plop.{ext}",
           "bytes": 2603
+        },
+        {
+          "id": "sfx_thunder",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_thunder.{ext}",
+          "bytes": 39690
         }
       ]
     },

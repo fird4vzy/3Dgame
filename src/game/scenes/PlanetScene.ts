@@ -57,6 +57,7 @@ import {
 import { buildGroundCover } from '@game/entities/groundCover';
 import { Cats, catSpots } from '@game/entities/cats';
 import { Wildlife, planWildlife } from '@game/world/Wildlife';
+import { Storm } from '@game/world/Storm';
 import { loadInstancedProp, type InstancedPropOptions } from '@engine/render/instancedProp';
 import { loadStylisedModel } from '@engine/render/stylise';
 import { createStarfield } from '@game/world/Skydome';
@@ -65,6 +66,7 @@ import { DayClock, FESTIVAL_HOUR, isFestivalNight, isLanternHour, starlight, sun
 import { Weather } from '@game/world/Weather';
 import { Rain, type Shelter } from '@game/world/Rain';
 import { WINDOWS, WindowGlow, windowsLit } from '@game/world/WindowGlow';
+import { createWorldMaterial } from '@engine/render/WorldMaterial';
 import { HorizonInstances } from '@engine/render/HorizonInstances';
 import { LightPool } from '@engine/render/LightPool';
 import { atmosphereUniforms } from '@engine/render/Atmosphere';
@@ -96,6 +98,8 @@ const _shelterQuat = new THREE.Quaternion();
 const _shelterScale = new THREE.Vector3();
 const _rainUp = new THREE.Vector3();
 const _beaAt = new THREE.Vector3();
+/** Where the glass of Bea's lamp is, from her feet: height, and how far in front. */
+const BEA_FLAME_AT = { y: 0.66, z: 0.14 } as const;
 const _beaUp = new THREE.Vector3();
 const _dripUp = new THREE.Vector3();
 const _dripAt = new THREE.Vector3();
@@ -241,7 +245,11 @@ export class PlanetScene implements IScene {
   private stars: THREE.Points | null = null;
   /** Resident rigs, for the idle sway. */
   private villagerRigs: Array<{ rig: RenRig; phase: number; body: THREE.Object3D }> = [];
-  /** Authored residents: whole-body idle, since an imported mesh has no bones. */
+  /**
+   * Authored residents: whole-body idle, since an imported mesh has no bones.
+   * `object` is a wrapper round the model, and only it breathes and turns:
+   * the model's own scale is what fits it to its height (docs/40).
+   */
   private readonly villagerBodies: Array<{
     body: THREE.Object3D;
     object: THREE.Object3D;
@@ -249,9 +257,13 @@ export class PlanetScene implements IScene {
     restYaw: number;
   }> = [];
   private villagerSway = 0;
+  /** The flame in the lamp Bea carries: lit from dusk (docs/41). */
+  private beaFlame: THREE.MeshToonMaterial | null = null;
   private cats: Cats | null = null;
   /** Koi, frogs and butterflies (docs/40). */
   private wildlife: Wildlife | null = null;
+  /** Thunder in heavy rain (docs/41). */
+  private readonly storm = new Storm();
   /** Where everything goes, decided before the ground was built. */
   private layout!: WorldLayout;
   private fireflies!: Fireflies;
@@ -844,6 +856,7 @@ export class PlanetScene implements IScene {
       dt,
     );
     this.updateRain(dt);
+    this.updateStorm(dt);
     this.updateDrips(dt);
     // The ground follows the rain, a little behind it, and its puddles show the sky.
     const wet = this.terrain.wetUniforms;
@@ -1701,6 +1714,13 @@ export class PlanetScene implements IScene {
   }
 
   /** The shower round the camera: pale streaks by day, dim ones at night. */
+  /** Lightning and thunder in a downpour (docs/41). */
+  private updateStorm(dt: number): void {
+    const beat = this.storm.update(dt, this.menuMode ? 0 : this.weather.state.rain);
+    if (beat.flash > 0) this.environment.flash(beat.flash);
+    if (beat.thunder !== null) this.bus.emit('weather:thunder', { distance: beat.thunder });
+  }
+
   private updateRain(dt: number): void {
     const camera = this.renderer.camera;
     const amount = this.menuMode ? 0 : this.weather.state.rain;
@@ -1747,6 +1767,8 @@ export class PlanetScene implements IScene {
   /** Windows light as the sun goes down, in the districts that are lit. */
   private updateWindows(): void {
     const evening = this.menuMode ? 0 : windowsLit(this.environment.sunHeight);
+    // Bea's lamp is hers, not the district's: it is lit every evening.
+    if (this.beaFlame) this.beaFlame.emissiveIntensity = 0.4 + evening * 2.6;
     for (const { glow, district } of this.windowGlows) glow.set(evening * this.districts.get(district).light);
   }
 
@@ -2131,11 +2153,29 @@ export class PlanetScene implements IScene {
         }
         this.villagerRigs = this.villagerRigs.filter((entry) => entry.body !== body);
 
+        // The breathing below sets a scale every frame. Set on the model it
+        // replaced the one that fits it to its height, and every resident was
+        // drawn at whatever size its file happened to be: five of them 1.9 m,
+        // a head over the courier, and Bea, whose file is a metre tall, a
+        // child beside her. So the model keeps its fitted scale and breathes
+        // inside a wrapper.
         const instance = model.clone(true);
-        body.add(instance);
+        const breath = new THREE.Group();
+        breath.name = 'resident';
+        breath.add(instance);
+        body.add(breath);
+        if (id === 'bea') {
+          // A flame in the glass of the lamp she holds, where the model has
+          // it: waist-high, a hand's width in front of her. It turns with her.
+          this.beaFlame = createWorldMaterial({ color: '#ffe2a8', emissive: '#ffb04a', emissiveIntensity: 0 });
+          const flame = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), this.beaFlame);
+          flame.name = 'bea-flame';
+          flame.position.set(0, BEA_FLAME_AT.y, BEA_FLAME_AT.z);
+          breath.add(flame);
+        }
         this.villagerBodies.push({
           body,
-          object: instance,
+          object: breath,
           phase: Math.random() * Math.PI * 2,
           restYaw: 0,
         });

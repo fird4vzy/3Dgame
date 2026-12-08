@@ -20,7 +20,9 @@ Debug hook available in the page: `window.__lumenpost` (`.scene`, `.scene.isMenu
 
 Write shots to the scratchpad directory, not the repo (only `playthrough.png` is committed).
 
-The game follows the browser's language, and Playwright's Chrome on this machine reports `ru-RU`. The tools and both browser suites pin `?lang=en`, because they find buttons by their English labels (`openGame(page, { lang })` in `tools/lib/game.mjs`). To look at the Russian interface, open with `?lang=ru` or pass `lang: 'ru'`.
+The game follows the browser's language, and Playwright's Chrome on this machine reports `ru-RU`. The tools and both browser suites pin `?lang=en`, because they find buttons by their English labels (`openGame(page, { lang })` in `tools/lib/game.mjs`). To look at the Russian interface, open with `?lang=ru` or pass `lang: 'ru'` (`openGame` finds the menu's and the intro's buttons by their place, so it opens in either language).
+
+Sizes: measure, do not eyeball. A resident fitted to 1.6 m once drew at 1.9 m because an idle animation reset its scale every frame (docs/41); project every vertex of a body onto its local up in the page to get its drawn height, and compare with the courier (1.69 m with her hair). The follow camera exaggerates anything close to it: the 2.94 m street lamps look twice that beside her.
 
 ## Pick the tool
 

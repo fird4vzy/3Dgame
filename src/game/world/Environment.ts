@@ -261,6 +261,9 @@ const MIST_FALLOFF = 0.9;
 const RECAPTURE_TURN = THREE.MathUtils.degToRad(2);
 const RECAPTURE_RISE = 0.01;
 
+
+/** What a lightning flash turns the sky toward: a pale, cold white. */
+const FLASH_SKY = new THREE.Color('#dfe3f7');
 export interface EnvironmentFrame {
   /** Where the player is — defines local up. */
   anchor: THREE.Vector3;
@@ -403,6 +406,8 @@ export class Environment {
   private sunIntensity = 2;
   /** What the one shadow-casting light is giving: the sun's or the moon's. */
   private keyIntensity = 2;
+  /** Lightning's light, fading (docs/41). */
+  private flashLevel = 0;
   private readonly sunLightColour = new THREE.Color();
 
   constructor(
@@ -503,6 +508,11 @@ export class Environment {
     this.frameUp.copy(up);
   }
 
+  /** Lightning: lift the sky and the light toward white, for a moment (docs/41). */
+  flash(strength: number): void {
+    this.flashLevel = Math.max(this.flashLevel, Math.min(1, strength));
+  }
+
   update(frame: EnvironmentFrame, dt: number): void {
     // The orbital menu shot is always the morning: it is the box art.
     const hour = frame.menu ? START_HOUR : frame.hour;
@@ -568,6 +578,14 @@ export class Environment {
     this.state.up.copy(_up);
     this.state.tanA.copy(_tangent);
     this.state.tanB.copy(_bitangent);
+    // A flash fades in a fifth of a second, which is how long one is seen.
+    this.flashLevel = frame.menu ? 0 : Math.max(0, this.flashLevel - dt * 5.5);
+    if (this.flashLevel > 0) {
+      const k = this.flashLevel * 0.6;
+      this.state.zenith.lerp(FLASH_SKY, k);
+      this.state.horizon.lerp(FLASH_SKY, k);
+      this.state.haze.lerp(FLASH_SKY, k * 0.7);
+    }
     this.skydome.apply(this.state);
     // Centred on the camera so its directions are the camera's directions.
     this.skydome.mesh.position.copy(frame.camera.position);
@@ -577,7 +595,7 @@ export class Environment {
     this.skydome.mesh.visible = !frame.menu;
 
     this.sun.intensity = this.keyIntensity;
-    this.ambient.intensity = this.hemiIntensity;
+    this.ambient.intensity = this.hemiIntensity * (1 + 5 * this.flashLevel);
 
     // The air.
     this.scene.fog = frame.menu ? null : this.fog;

@@ -48,6 +48,13 @@ const KOI_FROM_BANK = 1.0;
 
 /** How near she comes before each kind moves off, in metres along the ground. */
 export const SHY = { koi: 3.2, frog: 2.3, butterfly: 1.6 } as const;
+/**
+ * Koi scatter from someone who comes running (faster than this, m/s) and
+ * gather at the bank in front of someone who has stood still this long (s),
+ * the way pond koi come up to whoever might feed them.
+ */
+export const KOI_STARTLE_SPEED = 2.2;
+export const KOI_GATHER_AFTER = 1.5;
 
 export interface Pond {
   centre: THREE.Vector3;
@@ -326,6 +333,10 @@ interface Koi {
   swim: number;
   dart: number;
   phase: number;
+  /** Where in the crowd at the bank this one waits, radians either side of her. */
+  slot: number;
+  /** 0 circling, 1 crowded at the bank in front of her. */
+  gather: number;
 }
 
 interface Frog {
@@ -386,6 +397,10 @@ export class Wildlife {
   private readonly plopIn: number[];
   private readonly rng: () => number;
   private time = 0;
+  /** Where she was last frame, how fast she is going, and how long she has stood. */
+  private readonly lastPlayer = new THREE.Vector3();
+  private playerSpeed = 0;
+  private stillFor = 0;
 
   constructor(
     private readonly plan: WildlifePlan,
@@ -408,6 +423,8 @@ export class Wildlife {
           swim: rng() * Math.PI * 2,
           dart: 0,
           phase: rng() * Math.PI * 2,
+          slot: (rng() - 0.5) * 0.9,
+          gather: 0,
         });
       }
       for (const bank of pond.banks) {
@@ -501,6 +518,13 @@ export class Wildlife {
 
   update(dt: number, player: THREE.Vector3, viewer: THREE.Vector3, conditions: Conditions): void {
     this.time += dt;
+    // How she is moving: the koi care whether she comes running or stands.
+    if (this.time > dt && dt > 0) {
+      const speed = player.distanceTo(this.lastPlayer) / dt;
+      this.playerSpeed += (speed - this.playerSpeed) * Math.min(1, dt * 6);
+    }
+    this.lastPlayer.copy(player);
+    this.stillFor = this.playerSpeed < 0.3 ? this.stillFor + dt : 0;
     const viewerRadius = viewer.length();
     const seen = (at: THREE.Vector3, top: number): boolean =>
       at.distanceTo(viewer) < SEEN_WITHIN &&
@@ -529,9 +553,11 @@ export class Wildlife {
       };
       position(fish.angle, _p);
 
-      // She comes to the edge: they dart.
-      if (fish.dart <= 0 && groundDistance(_p, player) < SHY.koi) {
+      // She comes running to the edge: they scatter.
+      const near = groundDistance(_p, player) < SHY.koi;
+      if (fish.dart <= 0 && near && this.playerSpeed > KOI_STARTLE_SPEED) {
         fish.dart = 1.4 + this.rng() * 0.6;
+        fish.gather = 0;
         if (this.plopIn[fish.pond] === 0) {
           this.plopIn[fish.pond] = 3;
           this.bus?.emit('wildlife:plop', { x: _p.x, y: _p.y, z: _p.z });
@@ -539,12 +565,30 @@ export class Wildlife {
       }
       const darting = fish.dart > 0;
       fish.dart = Math.max(0, fish.dart - dt);
-      fish.angle += fish.speed * (darting ? 3.4 : 1) * dt;
-      fish.swim += dt * Math.PI * 2 * (darting ? 3.2 : 1.3);
+
+      // She stands on their bank: they come to her, and wait.
+      const atBank = groundDistance(pond.swim, player) < pond.reach + 4;
+      const gathering = !darting && atBank && this.stillFor > KOI_GATHER_AFTER;
+      fish.gather = THREE.MathUtils.clamp(fish.gather + (gathering ? dt * 0.5 : -dt * 0.35), 0, 1);
+      let heading = Math.sign(fish.speed);
+      if (fish.gather > 0) {
+        // Round toward the side of the circle facing her, each to its own place.
+        _d.copy(player).sub(pond.swim);
+        const toward = Math.atan2(_d.dot(side), _d.dot(along)) + fish.slot;
+        const delta = Math.atan2(Math.sin(toward - fish.angle), Math.cos(toward - fish.angle));
+        const step = Math.abs(fish.speed) * 1.6 * dt * fish.gather;
+        fish.angle += THREE.MathUtils.clamp(delta, -step, step);
+        fish.radius += (pond.reach * 0.97 - fish.radius) * Math.min(1, dt * 0.8 * fish.gather);
+        if (Math.abs(delta) > 0.05) heading = Math.sign(delta);
+      }
+      if (fish.gather < 0.5 || darting) fish.angle += fish.speed * (darting ? 3.4 : 1) * dt * (1 - fish.gather);
+      fish.swim += dt * Math.PI * 2 * (darting ? 3.2 : 1.3 - 0.5 * fish.gather);
 
       if (!body || !seen(_p, 0.2)) continue;
-      // Heading: along the circle, the way it is going.
-      position(fish.angle + Math.sign(fish.speed) * 0.05, _d).sub(_p);
+      // Heading: along the circle, the way it is going; crowded at the bank,
+      // turned to face her.
+      position(fish.angle + heading * 0.05, _d).sub(_p).normalize();
+      if (fish.gather > 0.6) _d.lerp(_c.copy(player).sub(_p).projectOnPlane(_p.clone().normalize()).normalize(), fish.gather);
       _q.copy(orientToSurface(_p, yawAt(_p, _d.normalize())));
       _m.compose(_p, _q, _s.setScalar(1));
       body.mesh.setMatrixAt(drawn, _m);

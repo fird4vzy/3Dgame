@@ -116,21 +116,34 @@ describe('what they do', () => {
     expect(frogsSing({ sunHeight: 0.8, night: 0, rain: 0.6 })).toBe(true);
   });
 
-  it('darts the koi, hops the frogs and lifts the butterflies as she comes up, with no models loaded', () => {
+  it('scatters the koi, hops the frogs and lifts the butterflies as she comes up, with no models loaded', () => {
     const plan = planWildlife(planWorld());
     const wildlife = new Wildlife(plan);
     const day = { sunHeight: 0.8, night: 0, rain: 0 };
     const state = wildlife as unknown as {
-      koi: Array<{ pond: number; dart: number }>;
+      koi: Array<{ pond: number; dart: number; gather: number }>;
       frogs: Array<{ pond: number; state: string; at: THREE.Vector3; home: THREE.Vector3 }>;
       butterflies: Array<{ pos: THREE.Vector3; rest: number; visiting: number | null }>;
     };
     const pond = plan.ponds[0]!;
     const bank = pond.banks[0]!;
-    // Standing on the bank, by the koi and on top of a frog.
-    for (let i = 0; i < 20; i++) wildlife.update(0.05, bank, bank, day);
-    expect(state.koi.filter((k) => k.pond === 0 && k.dart > 0).length).toBeGreaterThan(0);
+    // Running down to the bank, five metres a second.
+    const up = bank.clone().normalize();
+    const inland = bank.clone().sub(pond.swim).projectOnPlane(up).normalize();
+    let darted = 0;
+    for (let i = 0; i <= 24; i++) {
+      const at = bank.clone().addScaledVector(inland, 6 - i * 0.25);
+      wildlife.update(0.05, at, at, day);
+      darted = Math.max(darted, state.koi.filter((k) => k.pond === 0 && k.dart > 0).length);
+    }
+    expect(darted).toBeGreaterThan(0);
     expect(state.frogs.some((f) => f.pond === 0 && (f.state !== 'sit' || f.at.distanceTo(f.home) > 0.5))).toBe(true);
+
+    // Standing there: the koi stop scattering and come to the bank in front of her.
+    for (let i = 0; i < 160; i++) wildlife.update(0.05, bank, bank, day);
+    const koi = state.koi.filter((k) => k.pond === 0);
+    expect(koi.every((k) => k.dart === 0)).toBe(true);
+    expect(koi.filter((k) => k.gather > 0.9).length).toBe(koi.length);
 
     // A butterfly at rest takes off when she is beside it.
     const resting = state.butterflies.find((b) => b.visiting === null)!;

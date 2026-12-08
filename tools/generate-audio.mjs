@@ -364,6 +364,27 @@ function frog() {
   return normalise(out, 0.5);
 }
 
+/**
+ * Thunder (docs/41): the crack of the strike, then the long roll of the far
+ * parts of it arriving after, low noise in overlapping waves that die away
+ * unevenly. The game plays it softer and the same file serves a far strike.
+ */
+function thunder() {
+  const out = sfxBuffer(5);
+  noiseBurst(out, { start: 0, duration: 0.4, gain: 0.45, lowpass: 0.22, highpass: 0.05 });
+  noiseBurst(out, { start: 0.02, duration: 0.25, gain: 0.25, lowpass: 0.6, highpass: 0.3 });
+  for (const [start, duration, gain] of [
+    [0.12, 1.8, 0.6],
+    [0.55, 2.4, 0.5],
+    [1.25, 2.9, 0.4],
+    [2.1, 2.6, 0.28],
+    [3.0, 1.9, 0.18],
+  ]) {
+    noiseBurst(out, { start, duration, gain, lowpass: 0.025 });
+  }
+  return normalise(out, 0.75);
+}
+
 /** Something small going into water (docs/40): a frog's dive, a koi's tail. */
 function plop() {
   const out = sfxBuffer(0.3);
@@ -741,6 +762,7 @@ const SFX = {
   sfx_drip: drip,
   sfx_frog: frog,
   sfx_plop: plop,
+  sfx_thunder: thunder,
   sfx_jump: jump,
   sfx_land_soft: () => land(false),
   sfx_land_hard: () => land(true),
