@@ -37,6 +37,14 @@ export const migrations: Record<number, (save: AnySave) => AnySave> = {
   // v3 → v4: the hour of the day (docs/34). Nothing to convert — a save from
   // before the day turned opens in the morning, and `fill` supplies the null.
   3: (save) => ({ ...save, schemaVersion: 4 }),
+  // v4 → v5: a choice of language. Every older save says English only because
+  // that was the default and there was nothing to choose, so it becomes `auto`:
+  // a player whose browser speaks Russian gets the game in Russian.
+  4: (save) => {
+    const settings = { ...((save.settings ?? {}) as AnySave) };
+    if (settings.language === 'en') settings.language = 'auto';
+    return { ...save, schemaVersion: 5, settings };
+  },
 };
 
 export interface MigrationResult {

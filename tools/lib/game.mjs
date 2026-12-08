@@ -27,10 +27,14 @@ export const MOODS = {
  */
 export async function openGame(
   page,
-  { port = process.env.LUMENPOST_PORT ?? '5173', hideUi = true, quality = null } = {},
+  { port = process.env.LUMENPOST_PORT ?? '5173', hideUi = true, quality = null, lang = 'en' } = {},
 ) {
-  // `quality`: low, medium or high, as `?quality=` would force it.
-  await page.goto(`http://localhost:${port}/${quality ? `?quality=${quality}` : ''}`, { waitUntil: 'load' });
+  // `quality`: low, medium or high, as `?quality=` would force it. `lang`: the
+  // game follows the browser's language, and Playwright's Chrome reports the
+  // machine's (ru-RU here), so the tools pin one; the buttons below are found
+  // by their English labels.
+  const query = new URLSearchParams({ lang, ...(quality ? { quality } : {}) });
+  await page.goto(`http://localhost:${port}/?${query}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__lumenpost?.scene?.playerCharacter, null, { timeout: 120000 });
   await page.evaluate(() => {
     const button = [...document.querySelectorAll('button')].find((b) => /^(Begin|Continue)$/.test(b.textContent.trim()));

@@ -19,7 +19,8 @@ const PORT = process.env.LUMENPOST_PORT ?? '5173';
 
 const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
-await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'load' });
+// In English, whatever the machine speaks: labels below are English.
+await page.goto(`http://localhost:${PORT}/?lang=en`, { waitUntil: 'load' });
 await page.waitForFunction(() => window.__lumenpost?.scene, null, { timeout: 60000 });
 
 // The menu shot first — it is a view of the world too.

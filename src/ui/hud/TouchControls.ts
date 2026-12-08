@@ -1,6 +1,7 @@
 import type { EventBus } from '@core/events/EventBus';
 import type { InputManager } from '@engine/input/InputManager';
 import type { ButtonAction } from '@engine/input/actions';
+import { t } from '@engine/i18n/Localization';
 
 /**
  * On-screen controls for a phone or a tablet.
@@ -38,20 +39,20 @@ export class TouchControls {
 
     this.hint = document.createElement('div');
     this.hint.className = 'lp-stick-hint';
-    this.hint.textContent = 'Move';
+    this.hint.textContent = t('controls.move');
 
     const buttons = document.createElement('div');
     buttons.className = 'lp-touch-buttons';
     buttons.append(
-      this.hold('camera', 'Photo'),
-      this.hold('jump', 'Jump'),
-      this.hold('interact', 'Talk', true),
+      this.hold('camera', t('controls.photo')),
+      this.hold('jump', t('controls.jump')),
+      this.hold('interact', t('controls.talk'), true),
     );
 
     const top = document.createElement('div');
     top.className = 'lp-touch-top';
     top.append(
-      this.tap('Book', () => this.bus.emit('ui:requestJournal')),
+      this.tap(t('glyph.book'), () => this.bus.emit('ui:requestJournal')),
       this.tap('II', () => this.bus.emit('ui:requestPause')),
     );
 
@@ -122,7 +123,7 @@ export class TouchControls {
     button.type = 'button';
     button.className = 'lp-touch-btn';
     button.textContent = label;
-    button.setAttribute('aria-label', label === 'II' ? 'Pause' : 'Journal');
+    button.setAttribute('aria-label', label === 'II' ? t('pause.title') : t('controls.journal'));
     button.addEventListener('click', onTap);
     return button;
   }

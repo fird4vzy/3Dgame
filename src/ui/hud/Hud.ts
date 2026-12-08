@@ -8,6 +8,7 @@ import { icon } from '../icons';
 import type { MinimapMarker } from '@game/world/mapMarkers';
 import type { SpellSlot } from '@game/systems/SpellSystem';
 import { SPELLS } from '../../data/spells';
+import { t } from '@engine/i18n/Localization';
 
 const _toTarget = new THREE.Vector3();
 const _up = new THREE.Vector3();
@@ -27,12 +28,15 @@ function el(tag: string, className: string, text?: string): HTMLElement {
   return element;
 }
 
-/** What to press, per device. */
+/** What to press, per device. Words are looked up when drawn, so they are in the player's language. */
 const GLYPHS: Record<DeviceKind, Record<'interact' | 'camera' | 'journal', string>> = {
   keyboard: { interact: 'E', camera: 'C', journal: 'Tab' },
   gamepad: { interact: 'X', camera: 'Y', journal: 'Back' },
-  touch: { interact: 'Tap', camera: 'Cam', journal: 'Book' },
+  touch: { interact: 'glyph.tap', camera: 'glyph.cam', journal: 'glyph.book' },
 };
+
+/** A glyph as shown: a key's own name, or a word in the player's language. */
+const glyph = (name: string): string => (name.startsWith('glyph.') ? t(name) : name);
 
 /** The spell bar's keys, per device, slot by slot. */
 const SPELL_GLYPHS: Record<DeviceKind, readonly string[]> = {
@@ -42,12 +46,7 @@ const SPELL_GLYPHS: Record<DeviceKind, readonly string[]> = {
 };
 
 /** What to say when a spell does not go off. Silence for the rest. */
-const FIZZLES: Record<string, string> = {
-  nowhere: 'Nobody is waiting. The thread has nowhere to go.',
-  heavy: 'Too heavy to float with this parcel.',
-  unknown: 'She has not learned that one yet.',
-  nothing: 'Nothing is lost near here.',
-};
+const FIZZLES = new Set(['nowhere', 'heavy', 'unknown', 'nothing']);
 
 /**
  * The in-game HUD, drawn as captions on a manga page.
@@ -115,7 +114,7 @@ export class Hud {
 
     this.objective = el('div', 'lp-objective lp-chip');
     this.objective.append(
-      el('div', 'lp-objective-kicker', 'Now'),
+      el('div', 'lp-objective-kicker', t('hud.now')),
       (this.objectiveTitle = el('div', 'lp-objective-title')),
       (this.objectiveHint = el('div', 'lp-objective-hint')),
     );
@@ -130,9 +129,9 @@ export class Hud {
 
     this.rank = el('button', 'lp-rank lp-chip');
     (this.rank as HTMLButtonElement).type = 'button';
-    this.rank.setAttribute('aria-label', 'Open the journal');
+    this.rank.setAttribute('aria-label', t('hud.openJournal'));
     const rankText = el('div', '');
-    this.rankTitle = el('div', 'lp-rank-title', 'New Arrival');
+    this.rankTitle = el('div', 'lp-rank-title', '');
     this.rankCount = el('div', 'lp-rank-count', '0 / 25');
     const bar = el('div', 'lp-rank-bar');
     this.rankBar = document.createElement('i');
@@ -243,7 +242,7 @@ export class Hud {
     });
 
     this.bus.on('district:entered', ({ displayName }) => {
-      this.district.replaceChildren(el('small', '', 'Now entering'), document.createTextNode(displayName));
+      this.district.replaceChildren(el('small', '', t('hud.nowEntering')), document.createTextNode(displayName));
       this.district.dataset.shown = 'true';
       this.districtTimer = 2.6;
     });
@@ -253,15 +252,16 @@ export class Hud {
 
     this.bus.on('journal:changed', ({ points, total, rank }) => this.setJournal(points, total, rank));
     this.bus.on('journal:found', ({ kind, title, note, seal }) => {
-      const kicker =
-        kind === 'stamp' ? 'Stamped' : kind === 'souvenir' ? 'Keepsake found' : kind === 'postcard' ? 'Postcard' : 'Journal';
+      const kicker = t(
+        kind === 'stamp' || kind === 'souvenir' || kind === 'postcard' ? `hud.found.${kind}` : 'hud.found.other',
+      );
       this.queueFound({ kicker, title, note, ...(seal ? { seal } : {}) });
     });
     this.bus.on('journal:rankUp', ({ title, reward, note }) => {
       this.queueFound({
-        kicker: 'New standing',
+        kicker: t('hud.rankUp'),
         title: reward ? `${title} — ${reward}` : title,
-        note: note ?? 'The valley knows your name now.',
+        note: note ?? t('hud.rankUpNote'),
         seal: '昇',
       });
     });
@@ -269,12 +269,11 @@ export class Hud {
     this.bus.on('spell:learned', ({ name, note, seal }) => {
       const index = SPELLS.findIndex((spell) => spell.name === name);
       const key = SPELL_GLYPHS[this.device][index];
-      this.queueFound({ kicker: 'New spell', title: key ? `${name} — ${key}` : name, note, seal });
+      this.queueFound({ kicker: t('hud.newSpell'), title: key ? `${name} — ${key}` : name, note, seal });
     });
     this.bus.on('spell:fizzled', ({ reason }) => {
-      const text = FIZZLES[reason];
-      if (!text) return;
-      this.spellNote.textContent = text;
+      if (!FIZZLES.has(reason)) return;
+      this.spellNote.textContent = t(`spell.fizzle.${reason}`);
       this.spellNote.dataset.shown = 'true';
       this.spellNoteTimer = 2.4;
     });
@@ -293,14 +292,15 @@ export class Hud {
     });
     this.bus.on('course:tick', ({ seconds, gate, gates }) => {
       this.courseTime.textContent = seconds.toFixed(1);
-      this.courseGates.textContent = `Lantern ${Math.min(gate + 1, gates)} of ${gates}`;
+      this.courseGates.textContent = t('hud.course.lantern', { n: Math.min(gate + 1, gates), total: gates });
     });
     this.bus.on('course:finished', ({ seconds, medal, best }) => {
       this.course.dataset.shown = 'false';
+      const time = seconds.toFixed(1);
       this.queueFound({
-        kicker: best ? 'New best time' : 'Round finished',
-        title: `${seconds.toFixed(1)} s${medal ? ` — ${medal} medal` : ''}`,
-        note: medal ? 'Every lantern lit before it could go out.' : 'No medal this time. The bell will ring again.',
+        kicker: t(best ? 'hud.course.best' : 'hud.course.done'),
+        title: medal ? t('hud.course.timeMedal', { time, medal: t(`medal.${medal}`) }) : t('hud.course.time', { time }),
+        note: t(medal ? 'hud.course.medalNote' : 'hud.course.noMedalNote'),
         seal: medal === 'gold' ? '金' : medal === 'silver' ? '銀' : medal === 'bronze' ? '銅' : '走',
       });
     });
@@ -324,7 +324,7 @@ export class Hud {
 
     this.bus.on('input:deviceChanged', ({ device }) => {
       this.device = device;
-      this.promptKey.textContent = GLYPHS[device].interact;
+      this.promptKey.textContent = glyph(GLYPHS[device].interact);
       this.renderControls();
       this.renderViewHelp();
       this.renderSpellKeys();
@@ -432,7 +432,7 @@ export class Hud {
     this.compassNeedle.style.transform = `rotate(${(angle * 180) / Math.PI}deg)`;
 
     const distance = walkingDistance(playerPosition, this.target);
-    this.compassLabel.textContent = distance < 4 ? 'Here' : `${Math.round(distance)} m`;
+    this.compassLabel.textContent = distance < 4 ? t('hud.here') : t('hud.metres', { n: Math.round(distance) });
   }
 
   dispose(): void {
@@ -461,27 +461,28 @@ export class Hud {
 
   private setViewTag(title: string | null, taken: boolean): void {
     if (!title) {
-      this.viewTag.textContent = 'Nothing for the journal in frame';
+      this.viewTag.textContent = t('hud.photo.none');
       this.viewTag.dataset.state = 'none';
     } else {
-      this.viewTag.textContent = taken ? `${title} — already in the journal` : `${title} — take it!`;
+      this.viewTag.textContent = t(taken ? 'hud.photo.taken' : 'hud.photo.new', { title });
       this.viewTag.dataset.state = taken ? 'old' : 'new';
     }
   }
 
-  private key(label: string, text: string): HTMLElement {
+  /** A key and what it does; `action` is a `controls.*` word. */
+  private key(label: string, action: string): HTMLElement {
     const item = document.createElement('span');
-    item.append(el('span', 'lp-key', label), document.createTextNode(text));
+    item.append(el('span', 'lp-key', glyph(label)), document.createTextNode(t(`controls.${action}`)));
     return item;
   }
 
   private renderControls(): void {
     const g = GLYPHS[this.device];
-    const items =
+    const pairs: Array<[string, string]> =
       this.device === 'gamepad'
-        ? [this.key('L', 'Move'), this.key('R', 'Look'), this.key('A', 'Jump'), this.key(g.interact, 'Talk'), this.key(g.camera, 'Camera'), this.key(g.journal, 'Journal'), this.key('D-pad', 'Spells')]
-        : [this.key('WASD', 'Move'), this.key('Shift', 'Walk'), this.key('Space', 'Jump'), this.key(g.interact, 'Talk'), this.key(g.camera, 'Camera'), this.key(g.journal, 'Journal'), this.key('1–5', 'Spells')];
-    this.controls.replaceChildren(...items);
+        ? [['L', 'move'], ['R', 'look'], ['A', 'jump'], [g.interact, 'talk'], [g.camera, 'camera'], [g.journal, 'journal'], ['glyph.dpad', 'spells']]
+        : [['WASD', 'move'], ['Shift', 'walk'], ['glyph.space', 'jump'], [g.interact, 'talk'], [g.camera, 'camera'], [g.journal, 'journal'], ['1–5', 'spells']];
+    this.controls.replaceChildren(...pairs.map(([label, action]) => this.key(label, action)));
   }
 
   private renderSpellKeys(): void {
@@ -494,6 +495,6 @@ export class Hud {
 
   private renderViewHelp(): void {
     const g = GLYPHS[this.device];
-    this.viewHelp.replaceChildren(this.key(g.interact, 'Take picture'), this.key(g.camera, 'Put away'));
+    this.viewHelp.replaceChildren(this.key(g.interact, 'takePicture'), this.key(g.camera, 'putAway'));
   }
 }

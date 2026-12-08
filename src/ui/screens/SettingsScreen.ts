@@ -87,7 +87,43 @@ export function settingsControls(bus: EventBus, settings: SettingsManager): HTML
     return wrap;
   };
 
+  const language = (): HTMLElement => {
+    const id = 'set_language';
+    const select = document.createElement('select');
+    select.id = id;
+    // Each language is named in itself, so a player who cannot read the one
+    // on screen can still find their own.
+    const choices: Array<[string, string]> = [
+      ['auto', t('settings.language.auto')],
+      ['en', 'English'],
+      ['ru', 'Русский'],
+    ];
+    for (const [value, label] of choices) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    }
+    select.value = settings.get().language;
+    const note = document.createElement('p');
+    note.className = 'lp-hint';
+    note.style.margin = '0 0 8px';
+    note.textContent = t('settings.language.note');
+    note.hidden = true;
+    select.addEventListener('change', () => {
+      // The game reloads in the new language (main.ts).
+      note.hidden = false;
+      settings.set('language', select.value);
+      bus.emit('ui:settingChanged', { key: 'language', value: select.value });
+    });
+    const wrap = document.createElement('div');
+    wrap.append(row('settings.language', select, id), note);
+    return wrap;
+  };
+
   return [
+    language(),
+
     group(t('settings.audio')),
     slider('settings.master', 'masterVolume'),
     slider('settings.music', 'musicVolume'),

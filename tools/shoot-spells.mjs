@@ -26,7 +26,8 @@ async function open(context) {
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !/favicon|404/.test(m.text()) && errors.push(m.text()));
-  await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'load' });
+  // In English, whatever the machine speaks: labels below are English.
+  await page.goto(`http://localhost:${PORT}/?lang=en`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__lumenpost?.scene?.playerCharacter, null, { timeout: 120000 });
   await page.evaluate(() => localStorage.clear());
   // Through the DOM: a real click on a button that takes the pointer lock hangs the driver (docs/30).

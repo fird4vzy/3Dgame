@@ -24,7 +24,8 @@ import { DISTRICTS, CONTRACTS, npcById } from './data/content';
 import { COURSES, POSTCARDS, SOUVENIRS, STAMPS } from './data/activities';
 import { MainMenuScreen } from '@ui/screens/MainMenuScreen';
 import { SettingsScreen } from '@ui/screens/SettingsScreen';
-import { t, setLocale } from '@engine/i18n/Localization';
+import { t, tp, setLocale, resolveLocale } from '@engine/i18n/Localization';
+import { localiseContent } from './data/localise';
 import type { CharacterDefinition } from '@engine/character/CharacterDefinition';
 
 export const Tokens = {
@@ -98,7 +99,7 @@ interface Game {
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('game') as HTMLCanvasElement | null;
   const uiRoot = document.getElementById('ui');
-  if (!canvas || !uiRoot) return fail('Could not find the game canvas.');
+  if (!canvas || !uiRoot) return fail(t('error.canvas'));
 
   // Fail early and legibly rather than throwing a WebGL error into the console.
   if (!canvas.getContext('webgl2')) {
@@ -116,6 +117,15 @@ async function bootstrap(): Promise<void> {
   const settings = new SettingsManager(save, bus);
   container.registerValue(Tokens.save, save);
   container.registerValue(Tokens.settings, settings);
+
+  // The language: `?lang=en|ru` in the address wins (the tools pin it), then
+  // the saved choice, then the browser's. The story's words follow before
+  // anything reads them, and the page says which language it is in, which is
+  // what sets the interface in the Cyrillic face (tokens.css).
+  const locale = resolveLocale(new URLSearchParams(window.location.search).get('lang') ?? settings.get().language);
+  setLocale(locale);
+  localiseContent(locale);
+  document.documentElement.lang = locale;
 
   // `?quality=low|medium|high` in the address wins, then a saved choice, then
   // the guess from the hardware.
@@ -143,8 +153,6 @@ async function bootstrap(): Promise<void> {
   const assets = new AssetManager(bus);
   assets.setAudioContext(audio.context);
   const soundBoard = new SoundBoard(bus, audio, assets);
-
-  setLocale(settings.get().language);
 
   const ui = new UIManager(uiRoot, bus);
   ui.setUiScale(settings.get().uiScale);
@@ -273,7 +281,7 @@ async function bootstrap(): Promise<void> {
 
   bus.on('engine:contextLost', () => {
     loop.stop();
-    if (bootMsg) bootMsg.textContent = 'Restoring graphics…';
+    if (bootMsg) bootMsg.textContent = t('loading.restoring');
     boot?.classList.remove('gone');
   });
   bus.on('engine:contextRestored', () => {
@@ -517,18 +525,27 @@ function journalView(game: Game): JournalView {
     if (state === 'completed') {
       return {
         title: contract.title,
-        detail: `Delivered to ${recipient}. ${district} is lit.`,
+        detail: t('journal.story.delivered', { recipient, district }),
         state: 'done' as const,
         tag: record?.rating ? t(`rating.${record.rating}`) : '',
       };
     }
     if (state === 'accepted' || state === 'carrying') {
-      return { title: contract.title, detail: contract.hint, state: 'now' as const, tag: 'Carrying' };
+      return { title: contract.title, detail: contract.hint, state: 'now' as const, tag: t('journal.story.carrying') };
     }
     if (state === 'available') {
-      return { title: contract.title, detail: 'Postmaster Odd has this parcel ready.', state: 'now' as const, tag: 'Next' };
+      return {
+        title: contract.title,
+        detail: t('journal.story.ready'),
+        state: 'now' as const,
+        tag: t('journal.story.next'),
+      };
     }
-    return { title: `A parcel for ${district}`, detail: 'After the one before it.', state: 'later' as const };
+    return {
+      title: t('journal.story.locked', { district }),
+      detail: t('journal.story.lockedDetail'),
+      state: 'later' as const,
+    };
   });
 
   return {
@@ -552,7 +569,7 @@ function journalView(game: Game): JournalView {
     })),
     postcards: POSTCARDS.map((card) => ({
       title: card.title,
-      note: 'In the album.',
+      note: t('journal.postcard.inAlbum'),
       hint: card.brief,
       found: journal.has('postcard', card.id),
       image: album[card.id] ?? null,
@@ -561,23 +578,26 @@ function journalView(game: Game): JournalView {
       ...COURSES.map((course) => {
         const best = journal.courseBest(course.id);
         const medal = journal.medal(course.id);
+        const times = { best: best?.toFixed(1) ?? '—', gold: course.gold };
         return {
           title: course.name,
-          note: `Best ${best?.toFixed(1) ?? '—'} s${medal ? ` · ${medal} medal` : ''}. Gold is ${course.gold} s.`,
-          hint: `Ring the bell east of the post office and light every lantern. Bronze is ${course.bronze} s.`,
+          note: medal
+            ? t('journal.course.bestMedal', { ...times, medal: t(`medal.${medal}`) })
+            : t('journal.course.best', times),
+          hint: t('journal.course.hint', { bronze: course.bronze }),
           found: medal !== null,
         };
       }),
       {
-        title: 'Friend of cats',
-        note: `${journal.count('cat')} cat${journal.count('cat') === 1 ? ' has' : 's have'} decided you are acceptable.`,
-        hint: 'Pet a cat twice and it will remember you.',
+        title: t('journal.cats.title'),
+        note: tp('journal.cats.note', journal.count('cat')),
+        hint: t('journal.cats.hint'),
         found: journal.count('cat') > 0,
       },
       {
-        title: 'Lumen shards',
-        note: `${scene.shards.collected} of ${scene.shards.total} gathered.`,
-        hint: 'Small lights lying about the planet. Walk through one.',
+        title: t('journal.shards.title'),
+        note: t('journal.shards.note', { n: scene.shards.collected, total: scene.shards.total }),
+        hint: t('journal.shards.hint'),
         found: scene.shards.collected > 0,
       },
     ],
@@ -666,7 +686,24 @@ bootstrap().catch((error) => fail(t('error.boot'), error));
  * which is what keeps the UI swappable (docs/10-ui-flow.md §10.3).
  */
 function wireGameplay(game: Game): void {
-  const { bus, ui, scene, save, hud, state } = game;
+  const { bus, ui, scene, save, hud, state, settings } = game;
+
+  // A new language is a fresh page: every screen, prompt and line is read
+  // again in it. The hour goes into the save first, as on quitting to the
+  // menu, and a language pinned in the address gives way to the choice.
+  settings.observe('language', () => {
+    save.update((draft) => {
+      draft.progress.hour = Math.round(scene.clock.hour * 100) / 100;
+    });
+    save.flush();
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('lang')) {
+      url.searchParams.delete('lang');
+      window.location.replace(url.toString());
+    } else {
+      window.location.reload();
+    }
+  });
 
   bus.on('ui:requestDialogueAdvance', () => scene.dialogue.advance());
 

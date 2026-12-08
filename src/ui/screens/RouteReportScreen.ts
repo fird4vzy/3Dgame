@@ -1,4 +1,5 @@
 import type { EventBus } from '@core/events/EventBus';
+import { t, tp } from '@engine/i18n/Localization';
 import type { UIScreen } from '../UIManager';
 import type { Rating } from '../../data/content';
 
@@ -14,12 +15,6 @@ export interface RouteReport {
   journal: number;
   journalTotal: number;
 }
-
-const RATING_LABEL: Record<Rating, string> = {
-  bright: 'Bright',
-  warm: 'Warm',
-  cool: 'Cool',
-};
 
 const RATING_COLOUR: Record<Rating, string> = {
   bright: '#ffc45c',
@@ -56,15 +51,15 @@ export class RouteReportScreen implements UIScreen {
     panel.className = 'lp-panel';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
-    panel.setAttribute('aria-label', 'The festival begins');
+    panel.setAttribute('aria-label', t('report.festival'));
 
     const title = document.createElement('h2');
     title.className = 'lp-title';
-    title.textContent = 'The festival begins';
+    title.textContent = t('report.festival');
 
     const sub = document.createElement('p');
     sub.className = 'lp-sub';
-    sub.textContent = 'Every lantern in Fennwick is lit, and the valley can see the mountain again. You did that on foot.';
+    sub.textContent = t('report.festivalSub');
 
     const seals = document.createElement('div');
     seals.className = 'lp-report-seals';
@@ -77,21 +72,21 @@ export class RouteReportScreen implements UIScreen {
 
     panel.append(title, sub, seals);
     panel.append(
-      this.stat('Standing', this.report.rank),
-      this.stat('Route time', formatTime(this.report.seconds)),
-      this.stat('Districts lit', `${this.report.districtsLit} / ${this.report.districtTotal}`),
-      this.stat('Journal', `${this.report.journal} / ${this.report.journalTotal}`),
-      this.stat('Lumen shards', `${this.report.shards} / ${this.report.shardTotal}`),
+      this.stat(t('report.standing'), this.report.rank),
+      this.stat(t('report.routeTime'), formatTime(this.report.seconds)),
+      this.stat(t('report.districtsLit'), `${this.report.districtsLit} / ${this.report.districtTotal}`),
+      this.stat(t('report.journal'), `${this.report.journal} / ${this.report.journalTotal}`),
+      this.stat(t('report.shards'), `${this.report.shards} / ${this.report.shardTotal}`),
     );
 
     if (this.report.bestSeconds !== null) {
       const delta = this.report.seconds - this.report.bestSeconds;
       panel.append(
         this.stat(
-          'Personal best',
+          t('report.personalBest'),
           delta < 0
-            ? `${formatTime(this.report.seconds)} — new best`
-            : `${formatTime(this.report.bestSeconds)} (+${formatTime(delta)})`,
+            ? t('report.newBest', { time: formatTime(this.report.seconds) })
+            : t('report.behindBest', { time: formatTime(this.report.bestSeconds), delta: formatTime(delta) }),
         ),
       );
     }
@@ -101,10 +96,7 @@ export class RouteReportScreen implements UIScreen {
     const left = this.report.journalTotal - this.report.journal;
     const hint = document.createElement('p');
     hint.className = 'lp-hint';
-    hint.textContent =
-      left > 0
-        ? `${left} page${left === 1 ? '' : 's'} of your journal ${left === 1 ? 'is' : 'are'} still blank. The festival will wait.`
-        : 'Your journal is full. There is nothing on this planet you have not seen.';
+    hint.textContent = left > 0 ? tp('report.blank', left) : t('report.full');
 
     const actions = document.createElement('div');
     actions.className = 'lp-actions';
@@ -113,7 +105,7 @@ export class RouteReportScreen implements UIScreen {
     const roam = document.createElement('button');
     roam.className = 'lp-btn lp-btn--primary';
     roam.type = 'button';
-    roam.textContent = 'Keep exploring';
+    roam.textContent = t('report.keepExploring');
     roam.addEventListener('click', () => this.bus.emit('ui:requestResume'));
 
     actions.appendChild(roam);
@@ -150,7 +142,7 @@ export class RouteReportScreen implements UIScreen {
 
     const text = document.createElement('span');
     text.className = 'lp-label';
-    text.textContent = 'Deliveries';
+    text.textContent = t('report.deliveries');
 
     const pips = document.createElement('div');
     pips.className = 'lp-pips';
@@ -158,8 +150,8 @@ export class RouteReportScreen implements UIScreen {
     for (const rating of this.report.ratings) {
       const pip = document.createElement('span');
       pip.className = 'lp-pip';
-      pip.title = RATING_LABEL[rating];
-      pip.setAttribute('aria-label', RATING_LABEL[rating]);
+      pip.title = t(`rating.${rating}`);
+      pip.setAttribute('aria-label', t(`rating.${rating}`));
       pip.style.background = RATING_COLOUR[rating];
       pips.appendChild(pip);
     }

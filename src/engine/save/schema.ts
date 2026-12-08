@@ -1,5 +1,5 @@
 /** Bump this whenever the shape of SaveData changes, and add a migration. */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export const SAVE_KEY = 'lumenpost.save';
 
@@ -13,6 +13,7 @@ export interface SettingsData {
   cameraSensitivity: number;
   reduceMotion: boolean;
   uiScale: number;
+  /** `auto` (the browser's language, if the game has it), `en` or `ru`. */
   language: string;
   /** On a keyboard: run by default, Shift to walk. */
   alwaysRun: boolean;
@@ -87,7 +88,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
   cameraSensitivity: 1,
   reduceMotion: false,
   uiScale: 1,
-  language: 'en',
+  language: 'auto',
   alwaysRun: true,
   dayNight: true,
   weather: true,

@@ -20,6 +20,8 @@ Debug hook available in the page: `window.__lumenpost` (`.scene`, `.scene.isMenu
 
 Write shots to the scratchpad directory, not the repo (only `playthrough.png` is committed).
 
+The game follows the browser's language, and Playwright's Chrome on this machine reports `ru-RU`. The tools and both browser suites pin `?lang=en`, because they find buttons by their English labels (`openGame(page, { lang })` in `tools/lib/game.mjs`). To look at the Russian interface, open with `?lang=ru` or pass `lang: 'ru'`.
+
 ## Pick the tool
 
 | Question | Command |

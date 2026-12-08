@@ -76,6 +76,7 @@ import { VILLAGER_SPECS } from '@game/entities/characterSpec';
 import { Fireflies } from '@game/world/Fireflies';
 import { Petals } from '@game/world/Petals';
 import { planWorld, type ShrinePrecinct, type WorldLayout } from '@game/world/layout';
+import { t } from '@engine/i18n/Localization';
 
 import { CONTRACTS, DISTRICTS, NPCS, npcById, type DistrictId, type ParcelWeight } from '../../data/content';
 
@@ -1364,7 +1365,7 @@ export class PlanetScene implements IScene {
         id: `npc_${npc.id}`,
         position,
         radius: 2.4,
-        prompt: 'Talk',
+        prompt: t('prompt.talk'),
         enabled: true,
         onInteract: () => {
           if (this.delivery.roleFor(npc.id)) void this.delivery.interactWith(npc.id);
@@ -1784,7 +1785,7 @@ export class PlanetScene implements IScene {
         id: `cat:${index}`,
         position,
         radius: 1.8,
-        prompt: 'Pet',
+        prompt: t('prompt.pet'),
         enabled: true,
         onInteract: () => this.petCat(index, position),
       });
@@ -2060,8 +2061,9 @@ export class PlanetScene implements IScene {
    * do is breathe, shift their weight, and turn to face whoever walks up. All
    * three are whole-body, which is exactly what a rigid mesh can do.
    *
-   * Three models across six residents, assigned by role rather than at random:
-   * the postmaster is the postmaster wherever you meet him.
+   * Four models across six residents, assigned by role rather than at random:
+   * the postmaster is the postmaster wherever you meet him, and the keeper is
+   * the one in the quilted jacket with the lamp in her hands (docs/38).
    *
    * Loaded after the scene is standing, and each one replaces its placeholder
    * the moment it lands. Nothing waits on this — a resident who is briefly a
@@ -2078,10 +2080,10 @@ export class PlanetScene implements IScene {
       wren: ['villager_woman', 1.5],
       finn: ['villager_odd', 1.58],
       sol: ['villager_woman', 1.6],
-      bea: ['villager_odd', 1.48],
+      bea: ['villager_bea', 1.5],
     };
 
-    // Load each distinct model once and clone it. Six separate loads of three
+    // Load each distinct model once and clone it. Six separate loads of four
     // files would fetch, parse and upload the same geometry twice over.
     const cache = new Map<string, Promise<THREE.Object3D | null>>();
     const load = (name: string, height: number): Promise<THREE.Object3D | null> => {

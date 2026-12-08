@@ -1,4 +1,5 @@
 import type { UIScreen } from '../UIManager';
+import { t } from '@engine/i18n/Localization';
 
 export interface JournalEntry {
   title: string;
@@ -69,17 +70,22 @@ export class JournalScreen implements UIScreen {
     const panel = el('div', 'lp-panel lp-journal');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
-    panel.setAttribute('aria-label', 'Journal');
+    panel.setAttribute('aria-label', t('journal.label'));
 
     const head = el('div', 'lp-journal-head');
-    head.append(el('h2', 'lp-title', 'Courier’s Journal'));
+    head.append(el('h2', 'lp-title', t('journal.title')));
     const rank = el('div', 'lp-journal-rank');
     rank.append(el('b', '', this.view.rank));
     rank.append(
       document.createTextNode(
         this.view.next
-          ? `${this.view.points} of ${this.view.total} · ${this.view.next.need} more to ${this.view.next.title}`
-          : `${this.view.points} of ${this.view.total} · every page full`,
+          ? t('journal.progress', {
+              points: this.view.points,
+              total: this.view.total,
+              need: this.view.next.need,
+              next: this.view.next.title,
+            })
+          : t('journal.progressFull', { points: this.view.points, total: this.view.total }),
       ),
     );
     head.append(rank);
@@ -88,11 +94,11 @@ export class JournalScreen implements UIScreen {
     tablist.setAttribute('role', 'tablist');
     const count = (entries: JournalEntry[]): string => `${entries.filter((e) => e.found).length}/${entries.length}`;
     const defs: Array<[Tab, string, string]> = [
-      ['story', 'Deliveries', `${this.view.story.filter((s) => s.state === 'done').length}/${this.view.story.length}`],
-      ['stamps', 'Stamps', count(this.view.stamps)],
-      ['souvenirs', 'Keepsakes', count(this.view.souvenirs)],
-      ['postcards', 'Postcards', count(this.view.postcards)],
-      ['feats', 'Feats', count(this.view.feats)],
+      ['story', t('journal.tab.story'), `${this.view.story.filter((s) => s.state === 'done').length}/${this.view.story.length}`],
+      ['stamps', t('journal.tab.stamps'), count(this.view.stamps)],
+      ['souvenirs', t('journal.tab.souvenirs'), count(this.view.souvenirs)],
+      ['postcards', t('journal.tab.postcards'), count(this.view.postcards)],
+      ['feats', t('journal.tab.feats'), count(this.view.feats)],
     ];
     for (const [id, label, tally] of defs) {
       const tab = el('button', 'lp-tab');
@@ -108,9 +114,9 @@ export class JournalScreen implements UIScreen {
     this.body.setAttribute('role', 'tabpanel');
 
     const foot = el('div', 'lp-journal-foot');
-    const hint = el('span', 'lp-hint', 'Tab or Esc to close');
+    const hint = el('span', 'lp-hint', t('journal.closeHint'));
     hint.style.margin = '0';
-    const close = el('button', 'lp-btn lp-btn--primary', 'Close');
+    const close = el('button', 'lp-btn lp-btn--primary', t('journal.close'));
     (close as HTMLButtonElement).type = 'button';
     close.addEventListener('click', this.onClose);
     foot.append(hint, close);

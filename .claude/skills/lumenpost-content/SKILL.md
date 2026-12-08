@@ -17,6 +17,12 @@ Everything lives in `src/data/content.ts` (`DISTRICTS`, NPCs, `ContractDef`s wit
 - Dialogue tone: cozy, short lines, no exposition dumps. Speaker names must match NPC `displayName`.
 - Residents get a model by **role**, not at random (`PlanetScene` resident loading).
 
+## Every line in Russian too
+
+The game ships in English and Russian (docs/39). The data files stay in English; `src/data/locales/ru.ts` holds the Russian for every name, hint, note and line **by id**, and `localiseContent` lays it over the data at boot. A new district, resident, contract, stamp, keepsake, postcard, course, small-talk line, rank or spell needs its Russian entry there, or `tests/unit/i18n.test.ts` fails. The courier is a woman: whoever speaks to her says «пришла», «несла».
+
+Interface text is never written in code: it is a key in `src/engine/i18n/locales/en.json` with its twin in `ru.json`, read with `t('key', { params })`; anything counted uses `tp('key', n)` with `.one`/`.other` in English and `.one`/`.few`/`.many`/`.other` in Russian. A number and its unit are joined by a non-breaking space (`{n} м`).
+
 ## Things to find
 
 Stamps, keepsakes, postcards, timed courses, small talk and ranks are `src/data/activities.ts`. A new entry needs no code; points off the coast are moved ashore at build (`landPoint`). `tests/unit/activities.test.ts` checks ids are unique, every blank has a hint, and a course can be run inside its bronze time.

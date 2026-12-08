@@ -136,14 +136,15 @@ describe('the weather', () => {
 });
 
 describe('the hour is kept', () => {
-  it('saves at version 4, with no hour in a new save', () => {
-    expect(SAVE_VERSION).toBe(4);
+  it('has kept the hour since version 4, with no hour in a new save', () => {
+    // Version 5 added the choice of language (docs/39); the hour is unchanged.
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(4);
     expect(createDefaultSave().progress.hour).toBeNull();
   });
 
   it('brings a version 3 save forward to an opening in the morning', () => {
     const result = migrate({ schemaVersion: 3, progress: { completedContracts: ['a'] } });
-    expect(result.save.schemaVersion).toBe(4);
+    expect(result.save.schemaVersion).toBe(SAVE_VERSION);
     expect(result.save.progress.hour).toBeNull();
     expect(result.save.progress.completedContracts).toEqual(['a']);
   });

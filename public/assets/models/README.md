@@ -59,4 +59,7 @@ pixel over the whole frame (docs/37). `styliseModel` mends them on load
 post-processing off. If the frame comes back, look for NaN in what you added.
 
 The Spire's `keeper_cottage` (concept in `tools/concepts/`), `sea_stack` and
-`rock_cluster` came through this pipeline too (docs/37).
+`rock_cluster` came through this pipeline too (docs/37), and so did Bea, the
+keeper (`villager_bea`, concept `tools/concepts/bea.png`, docs/39). A resident
+is a standing figure with no bones, like the others: 4–5k triangles and a 512
+map, at a person's proportions beside the courier.

@@ -1,4 +1,5 @@
 import type { EventBus } from '@core/events/EventBus';
+import { t } from '@engine/i18n/Localization';
 
 const CHARS_PER_SECOND = 48;
 
@@ -41,7 +42,7 @@ export class DialogueOverlay {
 
     this.next = document.createElement('div');
     this.next.className = 'lp-dialogue-next';
-    this.next.textContent = 'Continue ▾';
+    this.next.textContent = t('dialogue.continue');
 
     this.root.append(this.speaker, this.body, this.next);
     parent.appendChild(this.root);

@@ -50,7 +50,15 @@ async function launchBrowser(chromium) {
   }
 }
 
-const URL = process.env.LUMENPOST_URL ?? 'http://localhost:5173/';
+// In English whatever the machine speaks: the game follows the browser's
+// language, and the buttons here are found by their English labels.
+const URL = withLanguage(process.env.LUMENPOST_URL ?? 'http://localhost:5173/');
+
+function withLanguage(address) {
+  const url = new globalThis.URL(address);
+  if (!url.searchParams.has('lang')) url.searchParams.set('lang', 'en');
+  return url.toString();
+}
 
 const failures = [];
 const check = (label, ok, detail) => {

@@ -101,8 +101,12 @@ data is authored in.
 - **The Spire** ([`docs/37`](docs/37-the-spire.md)): sea stacks and weathered
   boulders round the lighthouse, and the keeper's cottage with its windows
   lit at night. A lamplit stone path runs from the Landing up to the tower's
-  door, past the cottage, where Bea stands at her door unless she is waiting
-  for the last lumen at the tower ([`docs/38`](docs/38-the-way-up-and-bea-at-home.md))
+  door, past the cottage, where Bea, the keeper, stands at her door with her
+  lamp unless she is waiting for the last lumen at the tower
+  ([`docs/38`](docs/38-the-way-up-and-bea-at-home.md), [`docs/39`](docs/39-beas-own-face-and-the-game-in-russian.md))
+- **In English and Russian** ([`docs/39`](docs/39-beas-own-face-and-the-game-in-russian.md)):
+  every screen, prompt and line of the story, in the browser's language or
+  the one chosen in Settings; `?lang=en` or `?lang=ru` in the address pins it
 - **The festival**: the last delivery runs the day on to the golden hour, and
   every evening after that there are fireworks over the mountain and the
   residents let sky lanterns go
@@ -110,7 +114,7 @@ data is authored in.
   round: a thread of light to whoever is waiting, a feather-light jump onto
   the roofs, a meadow that opens round her feet and stays, fireflies that
   find what is lost, and sky lanterns for the festival
-- 345 unit tests, two browser suites including a scripted playthrough
+- 353 unit tests, two browser suites including a scripted playthrough
 
 Payload today: 0.3 MB gzipped JS, 7.4 MB of models, 16.5 MB for the VRM plus
 0.5 MB of captured clips, 2.2 MB of audio. Grass, trees, leaf textures, sky

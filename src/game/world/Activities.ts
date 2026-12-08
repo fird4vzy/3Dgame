@@ -9,6 +9,7 @@ import { PlanetTerrain } from './PlanetTerrain';
 import { surfacePoint, surfaceQuaternion } from './placement';
 import type { MinimapMarker } from './mapMarkers';
 import type { GeoPoint } from '../../data/content';
+import { t } from '@engine/i18n/Localization';
 import {
   COURSES,
   POSTCARDS,
@@ -437,7 +438,7 @@ export class Activities {
     const fresh = card ? this.world.journal.add('postcard', card.id) : false;
     this.world.bus.emit('photo:taken', { id: card?.id ?? null, title: card?.title ?? null, fresh });
     if (card && fresh) {
-      this.world.bus.emit('journal:found', { kind: 'postcard', title: card.title, note: 'A postcard for the journal.' });
+      this.world.bus.emit('journal:found', { kind: 'postcard', title: card.title, note: t('journal.postcard.found') });
     }
     this.framed = null;
     return card;
@@ -501,7 +502,7 @@ export class Activities {
         id: `stamp:${def.id}`,
         position,
         radius: 2.2,
-        prompt: 'Stamp your journal',
+        prompt: t('prompt.stamp'),
         enabled: true,
         onInteract: () => {
           if (!this.world.journal.add('stamp', def.id)) return;
@@ -526,7 +527,7 @@ export class Activities {
         id: `souvenir:${def.id}`,
         position,
         radius: 1.9,
-        prompt: 'Pick up',
+        prompt: t('prompt.pickUp'),
         enabled: true,
         onInteract: () => {
           if (!this.world.journal.add('souvenir', def.id)) return;
@@ -561,7 +562,7 @@ export class Activities {
         id: `course:${def.id}`,
         position: start,
         radius: 2.4,
-        prompt: 'Ring the bell',
+        prompt: t('prompt.ringBell'),
         enabled: true,
         onInteract: () => this.startCourse(def),
       });
