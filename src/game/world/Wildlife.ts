@@ -10,7 +10,7 @@ import { PlanetTerrain } from './PlanetTerrain';
 import { surfacePoint } from './placement';
 import type { WorldLayout } from './layout';
 import { DISTRICTS } from '../../data/content';
-import { BUTTERFLIES_PER_GARDEN, BUTTERFLY_GARDENS_PER_DISTRICT, PONDS } from '../../data/wildlife';
+import { BUTTERFLIES_PER_GARDEN, BUTTERFLY_GARDENS_PER_DISTRICT, GULLS, PONDS } from '../../data/wildlife';
 
 /**
  * Koi in the shallows, frogs on the banks, butterflies over the grass
@@ -43,6 +43,17 @@ const KOI_FLAT = 0.35;
 /** A frog sitting, crown to toe; a butterfly's wings, tip to tip. */
 const FROG_HEIGHT = 0.11;
 const BUTTERFLY_SPAN = 0.18;
+/** A gull's wings, tip to tip, and how tall the model is for that span (its wings are raised). */
+const GULL_SPAN = 1.4;
+const GULL_HEIGHT_PER_SPAN = 0.3 / 0.768;
+/**
+ * The sea gate is 8.5 m tall and about as wide: a gull within `GATE_CLEAR` m
+ * of it, along the ground, is over its top, easing up from 2.5 m further out.
+ */
+const GATE_TOP = 10.5;
+const GATE_CLEAR = 6.5;
+/** Gulls are seen from further off than anything on the ground. */
+const GULLS_SEEN_WITHIN = 110;
 /** Metres from the bank the koi's circle passes: near enough to see from it. */
 const KOI_FROM_BANK = 1.0;
 
@@ -71,6 +82,8 @@ export interface WildlifePlan {
   ponds: Pond[];
   /** Ground points the butterflies keep to. */
   gardens: THREE.Vector3[];
+  /** Where the gulls wheel: a point on the sea, how many, and the gate they rise over (docs/42). */
+  gulls: { centre: THREE.Vector3; count: number; gate: THREE.Vector3 } | null;
 }
 
 /** What the day is like, as the creatures care about it. */
@@ -187,7 +200,17 @@ export function planWildlife(layout: WorldLayout, seed = 7351): WildlifePlan {
       placed++;
     }
   }
-  return { ponds, gardens };
+  // The gulls wheel over the sea beyond Tidebreak's gate, out from the shore.
+  let gulls: WildlifePlan['gulls'] = null;
+  const gate = layout.seaTorii?.position;
+  const tidebreak = DISTRICTS.find((d) => d.id === 'tidebreak');
+  if (gate && tidebreak) {
+    const up = gate.clone().normalize();
+    const out = gate.clone().sub(surfacePoint(tidebreak.centre, 0)).projectOnPlane(up).normalize();
+    const centre = gate.clone().addScaledVector(out, GULLS.beyondGate).normalize().multiplyScalar(SEA_LEVEL_RADIUS);
+    gulls = { centre, count: GULLS.count, gate: gate.clone() };
+  }
+  return { ponds, gardens, gulls };
 }
 
 // ── behaviour, kept apart from drawing so it can be tested ──────────────
@@ -223,6 +246,13 @@ export function butterflyPresence({ sunHeight, rain }: Conditions): number {
   return day * dry;
 }
 
+/** How much of the gulls there is: out by day, in light rain too, but not in a downpour. */
+export function gullPresence({ sunHeight, rain }: Conditions): number {
+  const day = THREE.MathUtils.smoothstep(sunHeight, -0.03, 0.08);
+  const calm = 1 - THREE.MathUtils.smoothstep(rain, 0.6, 0.9);
+  return day * calm;
+}
+
 /** Whether the frogs sing: in the evening and the night, and in the rain. */
 export function frogsSing({ night, rain }: Conditions): boolean {
   return night > 0.35 || rain > 0.35;
@@ -240,18 +270,22 @@ const KOI_SWIM = /* glsl */ `
 const KOI_TINT = /* glsl */ `
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.45, 0.5), 0.32);`;
 
-/** Each wing turns about the body by the angle in `aAnim.y`; the body itself stays put. */
-const WING = /* glsl */ `
+/**
+ * Each wing turns about the body by the angle in `aAnim.y`; the body itself
+ * stays put, and the turn comes in across the shoulder, from `from` to `to`
+ * metres out from the middle.
+ */
+const wing = (from: number, to: number): string => /* glsl */ `
   float wingSide = position.x >= 0.0 ? 1.0 : -1.0;
-  float wingAngle = wingSide * aAnim.y * smoothstep(0.002, 0.011, abs(position.x));
+  float wingAngle = wingSide * aAnim.y * smoothstep(${from.toFixed(3)}, ${to.toFixed(3)}, abs(position.x));
   float wingC = cos(wingAngle);
   float wingS = sin(wingAngle);`;
-const BUTTERFLY_NORMAL = /* glsl */ `
-{${WING}
+const wingNormal = (from: number, to: number): string => /* glsl */ `
+{${wing(from, to)}
   objectNormal = vec3(objectNormal.x * wingC - objectNormal.y * wingS, objectNormal.x * wingS + objectNormal.y * wingC, objectNormal.z);
 }`;
-const BUTTERFLY_WINGS = /* glsl */ `
-{${WING}
+const wingVertex = (from: number, to: number): string => /* glsl */ `
+{${wing(from, to)}
   transformed = vec3(transformed.x * wingC - transformed.y * wingS, transformed.x * wingS + transformed.y * wingC, transformed.z);
 }`;
 
@@ -339,6 +373,21 @@ interface Koi {
   gather: number;
 }
 
+interface Gull {
+  angle: number;
+  radius: number;
+  /** Radians a second round the circle, signed. */
+  speed: number;
+  /** Metres over the sea. */
+  height: number;
+  phase: number;
+  /** Wingbeat phase, and beats left in this bout of flapping. */
+  flap: number;
+  beats: number;
+  flapIn: number;
+  presence: number;
+}
+
 interface Frog {
   pond: number;
   home: THREE.Vector3;
@@ -365,6 +414,9 @@ interface Butterfly {
   /** Seconds of rest left; 0 in flight. */
   rest: number;
   landIn: number;
+  /** Coming down onto the place in `target`, chosen once; for how long. */
+  landing: boolean;
+  landClock: number;
   presence: number;
   /** For one drawn to a meadow: seconds it stays, counting down; null for a resident. */
   visiting: number | null;
@@ -377,6 +429,7 @@ const _s = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _x = new THREE.Vector3(1, 0, 0);
+const _z = new THREE.Vector3(0, 0, 1);
 
 /** Yaw about the local up at `at` that faces along `direction`. */
 function yawAt(at: THREE.Vector3, direction: THREE.Vector3): number {
@@ -389,6 +442,9 @@ export class Wildlife {
   private koiBody: Body | null = null;
   private frogBody: Body | null = null;
   private butterflyBody: Body | null = null;
+  private gullBody: Body | null = null;
+  private readonly gulls: Gull[] = [];
+  private gullCallIn = 4;
   private readonly koi: Koi[] = [];
   private readonly frogs: Frog[] = [];
   private readonly butterflies: Butterfly[] = [];
@@ -397,6 +453,9 @@ export class Wildlife {
   private readonly plopIn: number[];
   private readonly rng: () => number;
   private time = 0;
+  private gullFrame: ReturnType<typeof frameAt> | null = null;
+  /** Open flowers near a point, for butterflies to sit on: the meadows she sows (docs/42). */
+  private flowers: ((near: THREE.Vector3, radius: number) => THREE.Vector3[]) | null = null;
   /** Where she was last frame, how fast she is going, and how long she has stood. */
   private readonly lastPlayer = new THREE.Vector3();
   private playerSpeed = 0;
@@ -449,6 +508,23 @@ export class Wildlife {
     for (const garden of plan.gardens) {
       for (let i = 0; i < BUTTERFLIES_PER_GARDEN; i++) this.butterflies.push(this.newButterfly(garden, null));
     }
+    if (plan.gulls) {
+      for (let i = 0; i < plan.gulls.count; i++) {
+        const radius = 8 + rng() * 6;
+        this.gulls.push({
+          angle: rng() * Math.PI * 2,
+          radius,
+          // Five metres a second or so, all one way round, as a flock wheels.
+          speed: (4.5 + rng() * 1.5) / radius,
+          height: 5 + rng() * 4,
+          phase: rng() * Math.PI * 2,
+          flap: 0,
+          beats: 0,
+          flapIn: 1 + rng() * 6,
+          presence: 1,
+        });
+      }
+    }
     // Six spare, for the meadows she sows.
     for (let i = 0; i < 6; i++) {
       const spare = this.newButterfly(plan.gardens[0] ?? new THREE.Vector3(0, SEA_LEVEL_RADIUS, 0), 0);
@@ -458,7 +534,7 @@ export class Wildlife {
 
   /** Load the three models. A creature that does not arrive is simply not there. */
   async load(baseUrl = ''): Promise<void> {
-    const [koi, frog, butterfly] = await Promise.all([
+    const [koi, frog, butterfly, gull] = await Promise.all([
       loadBody(
         `${baseUrl}assets/models/koi.glb`,
         KOI_LENGTH * 0.553,
@@ -482,14 +558,31 @@ export class Wildlife {
           g.applyMatrix4(new THREE.Matrix4().set(-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1));
           centre(g);
         },
-        { key: 'butterfly-wings', normal: BUTTERFLY_NORMAL, vertex: BUTTERFLY_WINGS },
+        { key: 'butterfly-wings', normal: wingNormal(0.002, 0.011), vertex: wingVertex(0.002, 0.011) },
+        false,
+      ),
+      // Head forward and wings across already; it only has to be centred to
+      // bank about itself. The wings bend at the shoulders, a hand out from
+      // the middle.
+      loadBody(
+        `${baseUrl}assets/models/gull.glb`,
+        GULL_SPAN * GULL_HEIGHT_PER_SPAN,
+        this.gulls.length,
+        (g) => centre(g),
+        { key: 'gull-wings', normal: wingNormal(0.06, 0.18), vertex: wingVertex(0.06, 0.18) },
         false,
       ),
     ]);
     this.koiBody = koi;
     this.frogBody = frog;
     this.butterflyBody = butterfly;
-    for (const body of [koi, frog, butterfly]) if (body) this.group.add(body.mesh);
+    this.gullBody = gull;
+    for (const body of [koi, frog, butterfly, gull]) if (body) this.group.add(body.mesh);
+  }
+
+  /** Where open flowers are, so a butterfly can settle on one rather than on the grass. */
+  setFlowers(source: (near: THREE.Vector3, radius: number) => THREE.Vector3[]): void {
+    this.flowers = source;
   }
 
   /** A meadow sown in daylight draws three butterflies to it for a while. */
@@ -533,6 +626,102 @@ export class Wildlife {
     this.updateKoi(dt, player, seen);
     this.updateFrogs(dt, player, conditions, seen);
     this.updateButterflies(dt, player, conditions, seen);
+    this.updateGulls(dt, player, viewer, viewerRadius, conditions);
+  }
+
+  /**
+   * The gulls wheel over the sea, all one way round, gliding mostly, banked
+   * into the turn, now and then a few wingbeats; by day they cry when she
+   * is near enough to hear them.
+   */
+  private updateGulls(
+    dt: number,
+    player: THREE.Vector3,
+    viewer: THREE.Vector3,
+    viewerRadius: number,
+    conditions: Conditions,
+  ): void {
+    const plan = this.plan.gulls;
+    if (!plan) return;
+    const wanted = gullPresence(conditions);
+    const { along, side } = this.gullFrame ?? (this.gullFrame = frameAt(plan.centre));
+
+    if (wanted > 0.5 && plan.centre.distanceTo(player) < 60) {
+      this.gullCallIn -= dt;
+      if (this.gullCallIn <= 0) {
+        this.gullCallIn = 7 + this.rng() * 10;
+        const caller = this.gulls[Math.floor(this.rng() * this.gulls.length)];
+        if (caller) {
+          this.gullAt(caller, plan.centre, along, side, _p);
+          this.bus?.emit('wildlife:gull', { x: _p.x, y: _p.y, z: _p.z });
+        }
+      }
+    }
+
+    const body = this.gullBody;
+    let drawn = 0;
+    for (const gull of this.gulls) {
+      gull.presence = THREE.MathUtils.clamp(gull.presence + Math.sign(wanted - gull.presence) * dt * 0.4, 0, 1);
+      if (Math.abs(wanted - gull.presence) < dt * 0.4) gull.presence = wanted;
+      gull.angle += gull.speed * dt;
+
+      // A bout of flapping every few seconds, then gliding again.
+      gull.flapIn -= dt;
+      if (gull.beats <= 0 && gull.flapIn <= 0) {
+        gull.beats = 2 + Math.floor(this.rng() * 3);
+        gull.flapIn = 3 + this.rng() * 5;
+      }
+      let wing = 0;
+      if (gull.beats > 0) {
+        const before = Math.floor(gull.flap / (Math.PI * 2));
+        gull.flap += dt * Math.PI * 2 * 2.4;
+        if (Math.floor(gull.flap / (Math.PI * 2)) > before) gull.beats--;
+        wing = 0.42 * Math.sin(gull.flap);
+      }
+
+      if (!body || gull.presence <= 0) continue;
+      this.gullAt(gull, plan.centre, along, side, _p);
+      if (_p.distanceTo(viewer) > GULLS_SEEN_WITHIN) continue;
+      if (_p.angleTo(viewer) > horizonReach(SEA_LEVEL_RADIUS - 0.5, viewerRadius, _p.length()) + 0.02) continue;
+      // Along the circle the way it is flying, rolled into the turn: a turn
+      // to the left drops the left wing (the model's +X).
+      this.gullAt(gull, plan.centre, along, side, _d, 0.05);
+      _d.sub(_p).normalize();
+      const bank = -Math.sign(gull.speed) * (0.24 + 0.08 * Math.sin(this.time * 0.4 + gull.phase));
+      _q.copy(orientToSurface(_p, yawAt(_p, _d))).multiply(_tilt.setFromAxisAngle(_z, bank));
+      _m.compose(_p, _q, _s.setScalar(gull.presence));
+      body.mesh.setMatrixAt(drawn, _m);
+      body.anim.setXYZ(drawn, 0, wing, 0);
+      drawn++;
+    }
+    if (body) this.finish(body, drawn);
+  }
+
+  /** Where a gull is on its circle, `ahead` radians further round. */
+  private gullAt(
+    gull: Gull,
+    centre: THREE.Vector3,
+    along: THREE.Vector3,
+    side: THREE.Vector3,
+    out: THREE.Vector3,
+    ahead = 0,
+  ): THREE.Vector3 {
+    const angle = gull.angle + Math.sign(gull.speed) * ahead;
+    const radius = gull.radius + 1.5 * Math.sin(this.time * 0.17 + gull.phase);
+    let height = gull.height + 0.9 * Math.sin(this.time * 0.23 + gull.phase * 1.7);
+    out
+      .copy(centre)
+      .addScaledVector(along, Math.cos(angle) * radius)
+      .addScaledVector(side, Math.sin(angle) * radius)
+      .normalize();
+    // Up and over the gate, not through its beams.
+    const gate = this.plan.gulls?.gate;
+    if (gate) {
+      const near = groundDistance(_c.copy(out).multiplyScalar(SEA_LEVEL_RADIUS), gate);
+      const lift = 1 - THREE.MathUtils.smoothstep(near, GATE_CLEAR, GATE_CLEAR + 2.5);
+      height += Math.max(0, GATE_TOP - height) * lift;
+    }
+    return out.multiplyScalar(SEA_LEVEL_RADIUS + height);
   }
 
   private updateKoi(dt: number, player: THREE.Vector3, seen: (at: THREE.Vector3, top: number) => boolean): void {
@@ -719,17 +908,32 @@ export class Wildlife {
         b.landIn -= dt;
         b.retarget -= dt;
         if (near) {
-          // Off, away from her.
+          // Off, away from her, and not down again for a moment.
           const away = b.pos.clone().sub(player).projectOnPlane(up).normalize();
           b.target.copy(b.pos).addScaledVector(away, 2.2).addScaledVector(up, 0.6);
           b.retarget = 1.5;
+          b.landing = false;
+          if (b.landIn <= 0) b.landIn = 3 + this.rng() * 3;
         } else if (b.landIn <= 0) {
-          // Down onto a flower near home.
-          b.target.copy(this.wander(b.anchor, 0.06, 0.06));
-          if (b.pos.distanceTo(b.target) < 0.08) {
+          // Down onto a flower near home, or the grass if there is none. The
+          // place is chosen once: chosen afresh every frame, the target hopped
+          // about and a butterfly only ever came down by chance.
+          if (!b.landing) {
+            b.landing = true;
+            b.landClock = 0;
+            b.target.copy(this.perch(b));
+          }
+          b.landClock += dt;
+          if (b.pos.distanceTo(b.target) < 0.05) {
+            b.pos.copy(b.target);
             b.rest = 3 + this.rng() * 4;
             b.landIn = 7 + this.rng() * 9;
             b.vel.set(0, 0, 0);
+            b.landing = false;
+          } else if (b.landClock > 12) {
+            b.landing = false;
+            b.landIn = 4 + this.rng() * 6;
+            b.retarget = 0;
           }
         } else if (b.retarget <= 0) {
           b.target.copy(this.wander(b.anchor, 0.35, 1.5));
@@ -739,8 +943,9 @@ export class Wildlife {
           // Steer, gently, with a flutter in it.
           _d.copy(b.target).sub(b.pos);
           const distance = _d.length();
-          const landing = b.landIn <= 0;
-          const speed = landing ? Math.min(0.6, distance * 1.8) : 1.1;
+          const landing = b.landing;
+          // Coming in to land: quick across the meadow, slowing over the last half metre.
+          const speed = landing ? Math.min(0.95, distance * 1.8) : 1.1;
           _d.multiplyScalar(speed / Math.max(distance, 1e-3)).sub(b.vel);
           b.vel.addScaledVector(_d, Math.min(1, dt * 2.6));
           b.flap += dt * Math.PI * 2 * 6.5;
@@ -778,9 +983,21 @@ export class Wildlife {
       flap: this.rng() * Math.PI * 2,
       rest: 0,
       landIn: 4 + this.rng() * 10,
+      landing: false,
+      landClock: 0,
       presence: visiting === null ? 1 : 0,
       visiting,
     };
+  }
+
+  /** Where a butterfly comes down: an open flower near home no other is on, or the grass. */
+  private perch(b: Butterfly): THREE.Vector3 {
+    const flowers = this.flowers?.(b.anchor, 3.5) ?? [];
+    const free = flowers.filter((flower) =>
+      this.butterflies.every((o) => o === b || !(o.landing || o.rest > 0) || o.target.distanceTo(flower) > 0.12),
+    );
+    if (free.length > 0) return free[Math.floor(this.rng() * free.length)]!.clone();
+    return this.wander(b.anchor, 0.06, 0.06);
   }
 
   /** A point near `anchor`, between `low` and `high` metres over the ground there. */
@@ -802,8 +1019,9 @@ export class Wildlife {
   }
 
   /** Every koi, frog and butterfly as the planet has them, for the tools. */
-  get census(): { koi: number; frogs: number; butterflies: number; ponds: number; gardens: number } {
+  get census(): { koi: number; frogs: number; butterflies: number; gulls: number; ponds: number; gardens: number } {
     return {
+      gulls: this.gulls.length,
       koi: this.koi.length,
       frogs: this.frogs.length,
       butterflies: this.butterflies.filter((b) => b.visiting === null).length,
@@ -813,7 +1031,7 @@ export class Wildlife {
   }
 
   dispose(): void {
-    for (const body of [this.koiBody, this.frogBody, this.butterflyBody]) {
+    for (const body of [this.koiBody, this.frogBody, this.butterflyBody, this.gullBody]) {
       body?.mesh.geometry.dispose();
       (body?.mesh.material as THREE.Material | undefined)?.dispose();
     }

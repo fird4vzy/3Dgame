@@ -129,6 +129,40 @@
       <div class="bar"><span id="boot-bar"></span></div>
       <p id="boot-msg">Waking the planet&hellip;</p>
     </div>
+    <script>
+      // The boot screen speaks before the game's code has arrived (docs/42),
+      // so it makes the choice main.ts will make, for this one line: ?lang=,
+      // then the saved setting, then the browser's languages.
+      (function () {
+        var lang = new URLSearchParams(location.search).get('lang');
+        if (!lang) {
+          try {
+            var save = JSON.parse(localStorage.getItem('lumenpost.save') || 'null');
+            var chosen = save && save.settings && save.settings.language;
+            // Before save version 5 'en' was only the default (migrations.ts).
+            if (chosen === 'en' && !(save.schemaVersion >= 5)) chosen = 'auto';
+            lang = chosen || 'auto';
+          } catch (error) {
+            lang = 'auto';
+          }
+        }
+        if (lang === 'auto') {
+          var languages = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+          lang = 'en';
+          for (var i = 0; i < languages.length; i++) {
+            var code = String(languages[i] || '').toLowerCase().split('-')[0];
+            if (code === 'ru' || code === 'en') {
+              lang = code;
+              break;
+            }
+          }
+        }
+        if (lang === 'ru') {
+          document.documentElement.lang = 'ru';
+          document.getElementById('boot-msg').textContent = 'Будим планету…';
+        }
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

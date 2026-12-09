@@ -11,6 +11,7 @@ import {
   butterflyPresence,
   frogHop,
   frogsSing,
+  gullPresence,
   groundDistance,
   planWildlife,
   type WildlifePlan,
@@ -150,5 +151,74 @@ describe('what they do', () => {
     resting.rest = 5;
     wildlife.update(0.05, resting.pos.clone(), resting.pos.clone(), day);
     expect(resting.rest).toBe(0);
+  });
+
+  it('settles a butterfly on an open flower near its garden, picked once and kept', () => {
+    const plan = planWildlife(planWorld());
+    const wildlife = new Wildlife(plan);
+    const day = { sunHeight: 0.8, night: 0, rain: 0 };
+    const garden = plan.gardens[0]!;
+    const up = garden.clone().normalize();
+    // One flower head, half a metre up, a metre and a half from the garden.
+    const along = new THREE.Vector3(0, 1, 0).projectOnPlane(up).normalize();
+    const flower = garden.clone().addScaledVector(along, 1.5).addScaledVector(up, 0.5);
+    wildlife.setFlowers(() => [flower.clone()]);
+    const state = wildlife as unknown as {
+      butterflies: Array<{ anchor: THREE.Vector3; pos: THREE.Vector3; target: THREE.Vector3; rest: number; landIn: number; landing: boolean; visiting: number | null }>;
+    };
+    const b = state.butterflies.find((x) => x.visiting === null && x.anchor.distanceTo(garden) < 1e-6)!;
+    b.landIn = 0;
+    const far = garden.clone().addScaledVector(up, -60);
+    let target: THREE.Vector3 | null = null;
+    for (let i = 0; i < 400 && b.rest === 0; i++) {
+      wildlife.update(0.025, far, far, day);
+      if (b.landing && !target) target = b.target.clone();
+      if (b.landing) expect(b.target.distanceTo(target!)).toBeLessThan(1e-9);
+    }
+    expect(b.rest).toBeGreaterThan(0);
+    expect(b.pos.distanceTo(flower)).toBeLessThan(1e-6);
+  });
+
+  it('wheels the gulls over the sea beyond Tidebreak’s gate, up in the air, and grounds them at night', () => {
+    const layout = planWorld();
+    const plan = planWildlife(layout);
+    expect(plan.gulls).not.toBeNull();
+    const centre = plan.gulls!.centre;
+    expect(height(centre)).toBeLessThan(SEA - 0.3);
+    // Over the water off the gate, near enough to the shore to be seen from it.
+    expect(centre.distanceTo(layout.seaTorii!.position)).toBeLessThan(6);
+
+    const wildlife = new Wildlife(plan);
+    const state = wildlife as unknown as { gulls: Array<{ angle: number; presence: number }> };
+    const before = state.gulls.map((g) => g.angle);
+    const ashore = surfacePoint(DISTRICTS.find((d) => d.id === 'tidebreak')!.centre, 1.6);
+    // Never through the gate's beams: within six and a half metres of it, over its top.
+    const gate = layout.seaTorii!.position;
+    const at = new THREE.Vector3();
+    const where = wildlife as unknown as {
+      gullAt: (g: unknown, c: THREE.Vector3, a: THREE.Vector3, s: THREE.Vector3, o: THREE.Vector3) => THREE.Vector3;
+      gulls: unknown[];
+    };
+    const up = centre.clone().normalize();
+    const north = new THREE.Vector3(0, 1, 0).projectOnPlane(up).normalize();
+    const east = up.clone().cross(north).normalize();
+    let closest = Infinity;
+    for (let i = 0; i < 1200; i++) {
+      wildlife.update(0.05, ashore, ashore, { sunHeight: 0.7, night: 0, rain: 0 });
+      for (const g of where.gulls) {
+        where.gullAt(g, centre, north, east, at);
+        if (groundDistance(at, gate) < 6.5) {
+          closest = Math.min(closest, groundDistance(at, gate));
+          expect(at.length() - SEA).toBeGreaterThan(10);
+        }
+      }
+    }
+    expect(closest).toBeLessThan(6.5);
+    state.gulls.forEach((g, i) => expect(Math.abs(g.angle - before[i]!)).toBeGreaterThan(0.5));
+
+    expect(gullPresence({ sunHeight: 0.7, night: 0, rain: 0.3 })).toBe(1);
+    expect(gullPresence({ sunHeight: 0.7, night: 0, rain: 1 })).toBe(0);
+    for (let i = 0; i < 100; i++) wildlife.update(0.05, ashore, ashore, { sunHeight: -0.3, night: 1, rain: 0 });
+    expect(state.gulls.every((g) => g.presence === 0)).toBe(true);
   });
 });

@@ -151,6 +151,9 @@ export class SoundBoard {
     this.bus.on('wildlife:croak', (position) => {
       this.playAt('sfx_frog', position, { volume: 0.42, pitchVariation: 3.5, priority: 0 });
     });
+    this.bus.on('wildlife:gull', (position) => {
+      this.playAt('sfx_gull', position, { volume: 0.5, pitchVariation: 2.5, priority: 0 });
+    });
     this.bus.on('wildlife:plop', (position) => {
       this.playAt('sfx_plop', position, { volume: 0.4, pitchVariation: 2.5, priority: 0 });
     });

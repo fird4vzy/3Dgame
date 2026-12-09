@@ -194,6 +194,12 @@
           "type": "audio",
           "url": "assets/audio/sfx/sfx_thunder.{ext}",
           "bytes": 39690
+        },
+        {
+          "id": "sfx_gull",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_gull.{ext}",
+          "bytes": 13338
         }
       ]
     },
