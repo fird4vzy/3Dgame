@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PLAYER_HEIGHT } from '@config/constants';
-import { createToonMaterial } from '@engine/render/ToonMaterial';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createWorldMaterial } from '@engine/render/WorldMaterial';
 
 /**
  * Procedural stand-in props.
@@ -11,60 +12,120 @@ import { createToonMaterial } from '@engine/render/ToonMaterial';
  * single mesh so they instance cleanly when that happens.
  */
 
-/** A street lamp. Its emissive is driven by the district's light level. */
+/**
+ * A street lantern: a paper andon on a wooden post. Its paper's emissive is
+ * driven by the district's light level.
+ *
+ * It was a glowing ball on a pole — a placeholder that read as a park lamp in
+ * a Japanese village, and under real light as exactly what it was. The paper
+ * box is the "bulb" the illumination system talks to; by day it is simply
+ * paper, which is what makes it worth lighting.
+ */
 export function createLamp(): { group: THREE.Group; light: THREE.PointLight; bulb: THREE.Mesh } {
   const group = new THREE.Group();
   group.name = 'lamp';
 
-  const postMaterial = createToonMaterial({ color: '#2f3242' });
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 2.6, 6), postMaterial);
-  post.position.y = 1.3;
-  post.castShadow = true;
-  group.add(post);
+  // Post, lantern frame, cap and roof in one dark-wood mesh: one draw.
+  const parts: THREE.BufferGeometry[] = [];
+  const post = new THREE.BoxGeometry(0.11, 2.3, 0.11);
+  post.translate(0, 1.15, 0);
+  parts.push(post);
+  const base = new THREE.BoxGeometry(0.36, 0.04, 0.36);
+  base.translate(0, 2.31, 0);
+  parts.push(base);
+  for (const [x, z] of [
+    [-0.15, -0.15],
+    [0.15, -0.15],
+    [-0.15, 0.15],
+    [0.15, 0.15],
+  ] as const) {
+    const corner = new THREE.BoxGeometry(0.035, 0.42, 0.035);
+    corner.translate(x, 2.53, z);
+    parts.push(corner);
+  }
+  const roof = new THREE.ConeGeometry(0.31, 0.2, 4, 1);
+  roof.rotateY(Math.PI / 4);
+  roof.translate(0, 2.84, 0);
+  parts.push(roof);
+  const frame = new THREE.Mesh(
+    mergeGeometries(parts.map((g) => g.toNonIndexed()))!,
+    createWorldMaterial({ color: '#4a3526', roughness: 0.9 }),
+  );
+  for (const part of parts) part.dispose();
+  frame.castShadow = true;
+  frame.receiveShadow = true;
+  group.add(frame);
 
-  const bulbMaterial = createToonMaterial({
-    color: '#3a3d52',
+  const bulbMaterial = createWorldMaterial({
+    color: '#e6dcc4',
     emissive: '#e8a33a',
     emissiveIntensity: 0,
+    roughness: 0.92,
   });
-  const bulb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), bulbMaterial);
-  bulb.position.y = 2.7;
+  const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.38, 0.27), bulbMaterial);
+  bulb.position.y = 2.53;
   group.add(bulb);
 
   // Range 0 keeps the light effectively off until ignition ramps it up.
-  const light = new THREE.PointLight(0xe8a33a, 0, 12, 2);
-  light.position.y = 2.7;
+  //
+  // The 12 m range cut the pool off well before the physical falloff had, so
+  // adjacent lamps left dark gaps between them along a street.
+  //
+  // Decay 1.4 rather than the physical 2. Strict inverse-square across the 2–8 m
+  // a player actually walks past a lamp is a 16:1 swing — bright enough to blow
+  // a wall out at arm's length and still too dim to read from across the plaza.
+  // Softening it trades physical accuracy for a lamp that works at every
+  // distance, which is the correct trade for a cel-shaded game.
+  const light = new THREE.PointLight(0xe8a33a, 0, 18, 1.4);
+  light.position.y = 2.53;
   group.add(light);
 
   return { group, light, bulb };
 }
 
-/** A carried lumen. Bobs and glows; its colour encodes warmth. */
-export function createParcel(colour: string): { group: THREE.Group; glow: THREE.PointLight; core: THREE.Mesh } {
+/**
+ * A carried lumen: a bottle of light on a short brass bail.
+ *
+ * It was an orb the size of a grapefruit inside a ring nearly half a metre
+ * across, centred on her wrist, with a point light in the same spot. The
+ * ring read as a frying pan, and a light a few centimetres from her forearm
+ * blew the arm out to white — the glowing streak up her arm in every carry.
+ *
+ * Now the group's origin is the top of the bail, where a hand holds it, and
+ * the orb hangs below. The light is a spot pointed at the ground: a warm
+ * pool round her feet, which is what a lantern is for, and nothing aimed
+ * back up the arm that carries it. Its colour encodes warmth.
+ */
+export function createParcel(colour: string): { group: THREE.Group; glow: THREE.SpotLight; core: THREE.Mesh } {
   const group = new THREE.Group();
   group.name = 'parcel';
 
   const core = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.13, 1),
-    // Emissive was 1.8, which is well past the bloom threshold at point-blank
-    // range: carried at chest height it flared into a white disc that erased
-    // the courier behind it. The parcel should read as a lantern she is
-    // holding, not as a light source pointed at the camera.
-    createToonMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.75 }),
+    new THREE.IcosahedronGeometry(0.068, 3),
+    createWorldMaterial({ color: colour, emissive: colour, emissiveIntensity: 1.5, roughness: 0.25 }),
   );
+  core.position.y = -0.16;
   group.add(core);
 
-  const cage = new THREE.Mesh(
-    new THREE.TorusGeometry(0.23, 0.02, 6, 14),
-    createToonMaterial({ color: '#6b5a3a' }),
-  );
-  cage.rotation.x = Math.PI / 2;
-  group.add(cage);
+  const brass = createWorldMaterial({ color: '#8c6b3c', roughness: 0.45, metalness: 0.6 });
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 0.03, 12), brass);
+  cap.position.y = -0.085;
+  group.add(cap);
+  // Half a loop, from the cap up to where the fingers close on it.
+  const bail = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.0045, 6, 18, Math.PI), brass);
+  bail.position.y = -0.07;
+  group.add(bail);
 
-  // Short range and low intensity: it is lighting her hand and the ground by
-  // her feet, not the whole district.
-  const glow = new THREE.PointLight(new THREE.Color(colour), 1.6, 4.5, 2);
-  group.add(glow);
+  // The pool of light is cast from a little ahead of the bottle, onto the
+  // path she is walking, in a cone narrow enough to miss her. Cast from the
+  // bottle itself in a wide cone, the leg it hangs beside sat 10 cm from the
+  // source and inverse-square lit it some twenty times brighter than the
+  // sun: light jeans burned to white from the knee down. The ground still
+  // gets a pool about a metre across.
+  const glow = new THREE.SpotLight(new THREE.Color(colour), 3, 7, Math.PI * 0.2, 0.7, 2);
+  glow.position.set(0, core.position.y, 0.2);
+  glow.target.position.set(0, -2, 0.45);
+  group.add(glow, glow.target);
 
   return { group, glow, core };
 }
@@ -73,7 +134,7 @@ export function createParcel(colour: string): { group: THREE.Group; glow: THREE.
 export function createShard(): THREE.Mesh {
   return new THREE.Mesh(
     new THREE.OctahedronGeometry(0.19, 0),
-    createToonMaterial({ color: '#f6bd60', emissive: '#e8a33a', emissiveIntensity: 1.4 }),
+    createWorldMaterial({ color: '#f6bd60', emissive: '#e8a33a', emissiveIntensity: 1.4 }),
   );
 }
 
@@ -87,7 +148,7 @@ export function createVillager(colour: string): THREE.Group {
   const group = new THREE.Group();
   group.name = 'villager';
 
-  const bodyMaterial = createToonMaterial({ color: colour });
+  const bodyMaterial = createWorldMaterial({ color: colour });
 
   const body = new THREE.Mesh(
     new THREE.CapsuleGeometry(0.32, PLAYER_HEIGHT - 0.9, 5, 10),
@@ -105,7 +166,7 @@ export function createVillager(colour: string): THREE.Group {
   // Facing cue, matching the placeholder player.
   const nose = new THREE.Mesh(
     new THREE.ConeGeometry(0.06, 0.15, 6),
-    createToonMaterial({ color: '#c8582f' }),
+    createWorldMaterial({ color: '#c8582f' }),
   );
   nose.rotation.x = Math.PI / 2;
   nose.position.set(0, PLAYER_HEIGHT - 0.05, 0.24);

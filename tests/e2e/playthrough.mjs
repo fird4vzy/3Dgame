@@ -19,24 +19,46 @@ import { chromium } from 'playwright';
  * exists, then the locally-installed Chrome, then whatever Playwright bundled.
  * Hard-coding one of these is why this suite only ran in one place.
  */
-async function launchBrowser(chromium, args) {
-  const explicit = process.env.LUMENPOST_CHROMIUM;
-  if (explicit) return chromium.launch({ executablePath: explicit, args });
+async function launchBrowser(chromium) {
+  // Software rendering is a *fallback*, not a default.
+  //
+  // This used to pass `--use-gl=swiftshader` unconditionally, which is why the
+  // walk to the recipient timed out on every machine that had a GPU: the scene
+  // rendered at about 5 fps, and the test steers by polling and holding a key,
+  // so at that frame rate the character covered a fraction of the ground the
+  // 90-second budget assumes. The assertion that failed was "reached the
+  // recipient", and nothing was wrong with the game at all.
+  const software = ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'];
+  const common = ['--ignore-gpu-blocklist'];
 
+  const explicit = process.env.LUMENPOST_CHROMIUM;
+  if (explicit) {
+    return chromium.launch({ executablePath: explicit, args: [...common, ...software] });
+  }
+
+  // A CI container has no GPU, so there it really does need the software path.
   const { existsSync } = await import('node:fs');
   const containerPath = '/opt/pw-browsers/chromium';
   if (existsSync(containerPath)) {
-    return chromium.launch({ executablePath: containerPath, args });
+    return chromium.launch({ executablePath: containerPath, args: [...common, ...software] });
   }
 
   try {
-    return await chromium.launch({ channel: 'chrome', args });
+    return await chromium.launch({ channel: 'chrome', args: common });
   } catch {
-    return chromium.launch({ args });
+    return chromium.launch({ args: [...common, ...software] });
   }
 }
 
-const URL = process.env.LUMENPOST_URL ?? 'http://localhost:5173/';
+// In English whatever the machine speaks: the game follows the browser's
+// language, and the buttons here are found by their English labels.
+const URL = withLanguage(process.env.LUMENPOST_URL ?? 'http://localhost:5173/');
+
+function withLanguage(address) {
+  const url = new globalThis.URL(address);
+  if (!url.searchParams.has('lang')) url.searchParams.set('lang', 'en');
+  return url.toString();
+}
 
 const failures = [];
 const check = (label, ok, detail) => {
@@ -44,8 +66,18 @@ const check = (label, ok, detail) => {
   if (!ok) failures.push(label);
 };
 
-const browser = await launchBrowser(chromium, ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']);
+const browser = await launchBrowser(chromium);
 const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
+
+// Steering below drags from the same spot for every turn. With the pointer
+// locked (the game locks it on a click, for mouse look), the trip back to that
+// spot is itself a turn and undoes the last one, and she walks in circles.
+// Refuse the lock, as a browser without it would, and steer by the drag
+// fallback. Mouse look itself is covered by the smoke test.
+await page.addInitScript(() => {
+  globalThis.HTMLElement.prototype.requestPointerLock = () =>
+    Promise.reject(new Error('no pointer lock in the playthrough'));
+});
 
 const consoleErrors = [];
 page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
@@ -71,6 +103,18 @@ async function beginRun(page) {
     }
   }
   await page.waitForFunction(() => !window.__lumenpost.scene.isMenuMode, null, { timeout: 20000 });
+
+  // A new run opens on the story's first page; pass it as a player would.
+  // Clicked through the DOM: a real click here is the gesture that takes the
+  // pointer lock, and a locked pointer is not something this driver can use.
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {
+    const go = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Step off the boat');
+    go?.click();
+  });
+  // These suites measure the walk and the run separately, so they hold Shift
+  // to run, the way the game played before running became the default.
+  await page.evaluate(() => window.__lumenpost.settings.set('alwaysRun', false));
   await page.waitForTimeout(700);
 }
 
@@ -115,12 +159,31 @@ async function travelTo(setTarget, stopAt = 2.0, timeoutMs = 90000) {
   const started = Date.now();
 
   let running = true;
+  // Progress watch: buildings stop the player now, and steering straight at
+  // the target walks into the first wall in the way. When the distance has
+  // not shrunk for a while, step sideways along the obstacle — the way a
+  // player does — alternating sides if the first one does not clear it.
+  let best = Infinity;
+  let lastProgress = Date.now();
+  let side = 'KeyD';
   await page.keyboard.down('KeyW');
   await page.keyboard.down('ShiftLeft');
   try {
     while (Date.now() - started < timeoutMs) {
       const info = await faceTarget();
       if (!info) break;
+
+      if (info.distance < best - 0.3) {
+        best = info.distance;
+        lastProgress = Date.now();
+      } else if (Date.now() - lastProgress > 1400) {
+        await page.keyboard.down(side);
+        await page.waitForTimeout(900);
+        await page.keyboard.up(side);
+        side = side === 'KeyD' ? 'KeyA' : 'KeyD';
+        lastProgress = Date.now();
+        continue;
+      }
 
       // Drop to a walk for the last few metres. At 4.6 m/s the character
       // carries ~0.75 m of momentum after the key is released, which is enough

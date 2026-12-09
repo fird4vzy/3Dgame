@@ -7,6 +7,15 @@ import { DISTRICTS } from '../../data/content';
 
 const STEM_IDS = ['base', 'bass', 'guitar', 'arp', 'strings', 'choir'] as const;
 
+/** How loud each spell is, by ear against the music and the footsteps. */
+const SPELL_VOLUME: Record<string, number> = {
+  thread: 0.42,
+  feather: 0.4,
+  meadow: 0.45,
+  fireflies: 0.38,
+  lantern: 0.46,
+};
+
 /**
  * Turns gameplay events into sound.
  *
@@ -18,6 +27,8 @@ const STEM_IDS = ['base', 'bass', 'guitar', 'arp', 'strings', 'choir'] as const;
  */
 export class SoundBoard {
   private lastFootstep = 0;
+  /** How wet the ground is, 0..1: a wet step splashes. */
+  private wet = 0;
 
   constructor(
     private readonly bus: EventBus,
@@ -77,7 +88,21 @@ export class SoundBoard {
       this.audio.ambience.addBed(district.id, buffer);
       registered++;
     }
+    // The rain lies over whichever district's bed is up (docs/34).
+    const rain = this.assets.tryGet<AudioBuffer>('amb_rain');
+    if (rain) this.audio.ambience.addLayer('rain', rain);
     if (registered > 0) this.audio.ambience.start();
+  }
+
+  /** How wet the ground is, 0..1, for the footsteps. */
+  setWet(level: number): void {
+    this.wet = level;
+  }
+
+  /** How hard it is raining, 0..1: the rain bed follows. Safe to call every frame. */
+  setRain(level: number): void {
+    // The bed is a couple of decibels over the districts' own; it lies on top of them.
+    this.audio.ambience.setLayer('rain', level * 0.7);
   }
 
   private play(id: string, options: Parameters<AudioManager['play']>[1] = {}): void {
@@ -107,6 +132,27 @@ export class SoundBoard {
         pitchVariation: 2,
         priority: 0,
       });
+      // On wet ground the step splashes too. Not on boards: they drain.
+      if (this.wet > 0.25 && surface !== 'wood' && surface !== 'metal') {
+        this.playAt('sfx_footstep_wet', position, { volume: 0.5 * this.wet, pitchVariation: 2.5, priority: 0 });
+      }
+    });
+
+    this.bus.on('weather:drip', (position) => {
+      this.playAt('sfx_drip', position, { volume: 0.32, pitchVariation: 3, priority: 0 });
+    });
+
+    // Thunder (docs/41): a near one loud and a far one a low roll.
+    this.bus.on('weather:thunder', ({ distance }) => {
+      this.play('sfx_thunder', { volume: 0.95 - distance * 0.55, pitchVariation: 3, priority: 2 });
+    });
+
+    // The pond (docs/40). Each frog a little different: they are not one voice.
+    this.bus.on('wildlife:croak', (position) => {
+      this.playAt('sfx_frog', position, { volume: 0.42, pitchVariation: 3.5, priority: 0 });
+    });
+    this.bus.on('wildlife:plop', (position) => {
+      this.playAt('sfx_plop', position, { volume: 0.4, pitchVariation: 2.5, priority: 0 });
     });
 
     this.bus.on('player:jumped', () => {
@@ -145,6 +191,15 @@ export class SoundBoard {
         pitchVariation: 0,
       });
       void total;
+    });
+
+    // Each spell its own sound, all in the score's key (tools/generate-audio.mjs).
+    // A little pitch variation, so the fourth lantern in a row is not the first again.
+    this.bus.on('spell:cast', ({ id }) => {
+      this.play(`sfx_spell_${id}`, { volume: SPELL_VOLUME[id] ?? 0.4, pitchVariation: 0.6, priority: 2 });
+    });
+    this.bus.on('spell:fizzled', ({ reason }) => {
+      if (reason !== 'cooling') this.play('sfx_ui_back', { bus: 'ui', volume: 0.3 });
     });
 
     this.bus.on('dialogue:line', () => {

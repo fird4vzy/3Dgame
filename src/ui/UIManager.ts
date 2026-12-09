@@ -1,6 +1,7 @@
 import type { EventBus } from '@core/events/EventBus';
 import './theme/tokens.css';
 import { GamepadNavigator } from './GamepadNavigator';
+import { icon, publishOrnaments, type IconName } from './icons';
 import { TransitionService } from './TransitionService';
 
 export interface UIScreen {
@@ -45,21 +46,16 @@ export class UIManager {
     this.hudLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
 
     this.toastLayer = document.createElement('div');
-    this.toastLayer.style.cssText = [
-      'position:absolute',
-      'top:calc(16px + env(safe-area-inset-top))',
-      'right:calc(16px + env(safe-area-inset-right))',
-      'display:flex',
-      'flex-direction:column',
-      'gap:8px',
-      'pointer-events:none',
-    ].join(';');
+    this.toastLayer.className = 'lp-toasts';
 
     this.root.append(this.hudLayer, this.toastLayer);
     container.appendChild(this.root);
 
     // The wipe lives above every layer, including toasts.
     this.transitions = new TransitionService(this.root);
+
+    // Hand the ornament mask URLs to CSS, which cannot resolve BASE_URL itself.
+    publishOrnaments();
 
     window.addEventListener('keydown', this.onKeyDown);
   }
@@ -129,34 +125,46 @@ export class UIManager {
     this.navigator?.update(dt);
   }
 
-  showToast(message: string, durationMs = 2500): void {
+  /**
+   * A transient notification.
+   *
+   * The icon is optional and deliberately so. Three things get toasted — a
+   * district lighting, a shard found, a delivery rated — and they are not the
+   * same kind of event: giving all three a badge would flatten that into one
+   * undifferentiated stream. An icon marks the collectible, which is the one a
+   * player scans for.
+   */
+  showToast(message: string, durationMs = 2500, iconName?: IconName): void {
     const toast = document.createElement('div');
-    toast.textContent = message;
-    toast.style.cssText = [
-      'padding:10px 14px',
-      'border-radius:8px',
-      'background:rgba(28,32,50,.92)',
-      'border:1px solid var(--lp-rule)',
-      'color:var(--lp-ink)',
-      'font:500 14px/1.4 var(--lp-font-body)',
-      'opacity:0',
-      'transform:translateY(-6px)',
-      'transition:opacity var(--lp-fast) var(--lp-ease),transform var(--lp-fast) var(--lp-ease)',
-    ].join(';');
+    toast.className = 'lp-toast lp-chip';
+
+    if (iconName) toast.appendChild(icon(iconName, 16, 'var(--lp-seal)'));
+
+    // A span, not `textContent` on the toast: assigning text to the parent
+    // would wipe the icon back out again.
+    const label = document.createElement('span');
+    label.textContent = message;
+    toast.appendChild(label);
+
     this.toastLayer.appendChild(toast);
 
     requestAnimationFrame(() => {
-      toast.style.opacity = '1';
-      toast.style.transform = 'translateY(0)';
+      toast.dataset.shown = 'true';
     });
     setTimeout(() => {
-      toast.style.opacity = '0';
+      toast.dataset.shown = 'false';
       setTimeout(() => toast.remove(), 220);
     }, durationMs);
   }
 
   setHudVisible(visible: boolean): void {
     this.hudLayer.style.display = visible ? '' : 'none';
+  }
+
+  /** Collapse the interface's own motion to cuts. */
+  setReduceMotion(reduce: boolean): void {
+    this.root.classList.toggle('lp-reduce-motion', reduce);
+    this.transitions.setReduceMotion(reduce);
   }
 
   setUiScale(scale: number): void {

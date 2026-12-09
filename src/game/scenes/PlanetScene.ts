@@ -2,18 +2,25 @@ import * as THREE from 'three';
 import { World } from '@engine/entity/World';
 import { Entity } from '@engine/entity/Entity';
 import { BvhWorld } from '@engine/physics/BvhWorld';
+import { colliderTriangles } from '@engine/physics/colliders';
 import type { InputManager } from '@engine/input/InputManager';
 import type { EventBus } from '@core/events/EventBus';
 import type { RendererService } from '@engine/render/RendererService';
 import type { MusicDirector } from '@engine/audio/MusicDirector';
 import type { IScene } from '@engine/scene/IScene';
 import type { LoadedCharacter } from '@engine/character/CharacterFactory';
+import type { ClipName } from '@engine/character/CharacterDefinition';
 import { shouldBeVisible } from '@core/math/spherical';
-import { PLANET_RADIUS, PLAYER_HEIGHT } from '@config/constants';
+import { PLANET_RADIUS, PLAYER_HEIGHT, SEA_LEVEL_RADIUS, WORLD_SEED } from '@config/constants';
 
 import { PlanetTerrain } from '@game/world/PlanetTerrain';
 import { DistrictRegistry } from '@game/world/DistrictRegistry';
-import { surfacePoint, surfaceQuaternion, scatterAround } from '@game/world/placement';
+import {
+  surfacePoint,
+  surfaceQuaternion,
+  scatterAround,
+  walkingDistance,
+} from '@game/world/placement';
 import { SphericalCharacterController } from '@game/components/SphericalCharacterController';
 import { GlideComponent } from '@game/components/GlideComponent';
 import { FollowRig } from '@game/camera/FollowRig';
@@ -33,32 +40,107 @@ import { DialogueSystem } from '@game/systems/DialogueSystem';
 import { IlluminationSystem } from '@game/systems/IlluminationSystem';
 import { DeliverySystem } from '@game/systems/DeliverySystem';
 import { ShardSystem } from '@game/systems/ShardSystem';
+import { JournalSystem } from '@game/systems/JournalSystem';
+import { SpellSystem } from '@game/systems/SpellSystem';
+import { SpellEffects } from '@game/world/spells/SpellEffects';
+import type { SpellId } from '../../data/spells';
+import { Activities } from '@game/world/Activities';
+import type { JournalData } from '@engine/save/schema';
+import { SMALL_TALK } from '../../data/activities';
 import { ParticleSystem } from '@engine/vfx/ParticleSystem';
-import { buildDistrictProps, buildLighthouse } from '@game/entities/districtProps';
+import {
+  buildDistrictProps,
+  buildLighthouse,
+  buildRocks,
+  buildVillageSet,
+} from '@game/entities/districtProps';
 import { buildGroundCover } from '@game/entities/groundCover';
-import { Skydome, createStarfield } from '@game/world/Skydome';
+import { Cats, catSpots } from '@game/entities/cats';
+import { Wildlife, planWildlife } from '@game/world/Wildlife';
+import { Storm } from '@game/world/Storm';
+import { loadInstancedProp, type InstancedPropOptions } from '@engine/render/instancedProp';
+import { loadStylisedModel } from '@engine/render/stylise';
+import { createStarfield } from '@game/world/Skydome';
+import { Environment } from '@game/world/Environment';
+import { DayClock, FESTIVAL_HOUR, isFestivalNight, isLanternHour, starlight, sunDirection } from '@game/world/DayCycle';
+import { Weather } from '@game/world/Weather';
+import { Rain, type Shelter } from '@game/world/Rain';
+import { WINDOWS, WindowGlow, windowsLit } from '@game/world/WindowGlow';
+import { createWorldMaterial } from '@engine/render/WorldMaterial';
+import { HorizonInstances } from '@engine/render/HorizonInstances';
+import { LightPool } from '@engine/render/LightPool';
+import { atmosphereUniforms } from '@engine/render/Atmosphere';
+import { GrassField } from '@game/world/GrassField';
+import { plantTrees, updateTrees, type TreeSpecies } from '@game/world/Trees';
+import { WaterReflection } from '@game/world/WaterReflection';
 import type { MinimapMarker } from '@game/world/mapMarkers';
 import { buildCourier, type RenRig } from '@game/entities/CourierCharacter';
 import { VILLAGER_SPECS } from '@game/entities/characterSpec';
 import { Fireflies } from '@game/world/Fireflies';
+import { Petals } from '@game/world/Petals';
+import { planWorld, type ShrinePrecinct, type WorldLayout } from '@game/world/layout';
+import { t } from '@engine/i18n/Localization';
 
-import { DISTRICTS, NPCS, npcById, type DistrictId, type ParcelWeight } from '../../data/content';
+import { CONTRACTS, DISTRICTS, NPCS, npcById, type DistrictId, type ParcelWeight } from '../../data/content';
 
 const _forward = new THREE.Vector3();
-const _sunUp = new THREE.Vector3();
-const _sunTangent = new THREE.Vector3();
-const _sunDir = new THREE.Vector3();
 const _charFacing = new THREE.Vector3();
+const _characterUp = new THREE.Vector3();
 const _camForward = new THREE.Vector3();
 const _tint = new THREE.Color();
+const _dialSun = new THREE.Vector3();
+/** Models with a roof to keep the rain off. */
+const SHELTERING = new Set(['machiya', 'noren', 'shrine', 'keeper_cottage']);
+const _shelterSize = new THREE.Vector3();
+const _shelterMatrix = new THREE.Matrix4();
+const _shelterPos = new THREE.Vector3();
+const _shelterQuat = new THREE.Quaternion();
+const _shelterScale = new THREE.Vector3();
+const _rainUp = new THREE.Vector3();
+const _beaAt = new THREE.Vector3();
+/** Where the glass of Bea's lamp is, from her feet: height, and how far in front. */
+const BEA_FLAME_AT = { y: 0.66, z: 0.14 } as const;
+const _beaUp = new THREE.Vector3();
+const _dripUp = new THREE.Vector3();
+const _dripAt = new THREE.Vector3();
 const DUSK_TINT = new THREE.Color('#7f8aa8');
 const LIT_TINT = new THREE.Color('#ffffff');
 const _emitUp = new THREE.Vector3();
+const _parcelTarget = new THREE.Vector3();
+const _parcelPull = new THREE.Vector3();
+/** The lantern's spring: ≈4.8 Hz, well above a running arm's swing, ζ ≈ 0.55. */
+const PARCEL_STIFFNESS = 900;
+const PARCEL_DAMPING = 33;
+const STEAM = new THREE.Color('#7f939b');
 const _emitPos = new THREE.Vector3();
 const DUST_COLOUR = new THREE.Color('#b9ae94');
+/** A wet step throws water, not dust. */
+const SPLASH_COLOUR = new THREE.Color('#d4e2f0');
 /** Matches the shard mesh's emissive, so the burst reads as the shard itself. */
 const SHARD_COLOUR = new THREE.Color('#f6bd60');
-const _skyUp = new THREE.Vector3();
+const _frustum = new THREE.Frustum();
+const _viewProjection = new THREE.Matrix4();
+const _villagerUp = new THREE.Vector3();
+const _villagerTo = new THREE.Vector3();
+const _villagerFwd = new THREE.Vector3();
+const _villagerRight = new THREE.Vector3();
+
+/**
+ * Directions over the planet where the ground is under the sea — a Fibonacci
+ * sphere, kept where the water is at least ankle-deep. Coarse on purpose: it
+ * only has to say "is there water in front of the camera".
+ */
+function openWater(samples: number): THREE.Vector3[] {
+  const wet: THREE.Vector3[] = [];
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < samples; i++) {
+    const y = 1 - ((i + 0.5) / samples) * 2;
+    const r = Math.sqrt(1 - y * y);
+    const direction = new THREE.Vector3(Math.cos(golden * i) * r, y, Math.sin(golden * i) * r);
+    if (PlanetTerrain.heightAt(direction) < SEA_LEVEL_RADIUS - 0.1) wet.push(direction);
+  }
+  return wet;
+}
 
 export interface PlanetSceneCallbacks {
   onDistrictChanged?(id: DistrictId, displayName: string): void;
@@ -90,11 +172,39 @@ export class PlanetScene implements IScene {
   readonly quests: QuestSystem;
   readonly dialogue: DialogueSystem;
   readonly shards: ShardSystem;
-  readonly particles = new ParticleSystem(420);
+  readonly journal: JournalSystem;
+  readonly spells: SpellSystem;
+  /** The hour, and how it turns (docs/33). */
+  readonly clock = new DayClock();
+  /** Fair days, showers, mist before dawn (docs/34). */
+  readonly weather = new Weather();
+  private rain!: Rain;
+  /** Roofs the rain does not fall under: every house, as a disc over its footprint. */
+  private readonly shelters: Shelter[] = [];
+  /** Seconds to the next drop off a roof. */
+  private dripClock = 1;
+  /** Where each resident's interaction point is, so a resident can move with it. */
+  private readonly npcSpots = new Map<string, THREE.Vector3>();
+  /** Seconds to Bea's next look at where she ought to be. */
+  private beaClock = 0;
+  /** Bea has been put somewhere at least once (the first time is unseen by definition). */
+  private beaPlaced = false;
+  /** Houses whose painted windows light at night, and the district each belongs to. */
+  private readonly windowGlows: Array<{ glow: WindowGlow; district: DistrictId }> = [];
+  /** The spells in the world: the thread, the meadows, the light at her feet. */
+  spellEffects!: SpellEffects;
+  activities!: Activities;
+  readonly particles = new ParticleSystem(900);
   illumination!: IlluminationSystem;
   delivery!: DeliverySystem;
 
   private character: LoadedCharacter | null = null;
+
+  /** The loaded character, for tooling and tests. */
+  get playerCharacter(): LoadedCharacter | null {
+    return this.character;
+  }
+
   private paused = false;
   private playerLocked = false;
 
@@ -102,28 +212,81 @@ export class PlanetScene implements IScene {
   private readonly npcObjects = new Map<string, THREE.Object3D>();
   private readonly thermals: THREE.Vector3[] = [];
   private readonly cameraOccluders: THREE.Object3D[] = [];
-  private sun!: THREE.DirectionalLight;
-  private ambient!: THREE.HemisphereLight;
+  /** Sky, sun, air and the light they cast. */
+  private environment!: Environment;
+  /**
+   * Static instanced props, drawn only where they crest the horizon. The sea
+   * floor is the lowest ground, so it is the sphere that hides things.
+   */
+  private readonly horizonInstances = new HorizonInstances(SEA_LEVEL_RADIUS - 0.5);
+  private horizonScanChildren = -1;
+  private horizonScanClock = 0;
+  /** The few point lights the street lamps share; see LightPool. */
+  private lampLights!: LightPool;
+  /**
+   * The carried lantern's spot light. One for the whole game, always in the
+   * scene and dark between deliveries: adding and removing it with each parcel
+   * changed the light count, which recompiles every material.
+   */
+  private parcelGlow!: THREE.SpotLight;
+  private grass: GrassField | null = null;
+  private waterReflection: WaterReflection | null = null;
+  /** Set once onEnter has handed the rig its occluders; later trunks register themselves. */
+  private occludersRegistered = false;
+  /**
+   * Collision for everything solid that is not terrain: walls, trunks, gate
+   * pillars, lantern posts. Props load asynchronously, so their colliders
+   * arrive in batches and the obstacle BVH is rebuilt when a batch lands.
+   */
+  private readonly obstacleBatches: Float32Array[] = [];
+  private obstaclesDirty = false;
+  private obstacleClock = 0;
   private lighthouse: { lamp: THREE.Mesh; light: THREE.PointLight } | null = null;
   private stars: THREE.Points | null = null;
-  private skyLevel = -1;
-  private skydome!: Skydome;
   /** Resident rigs, for the idle sway. */
-  private readonly villagerRigs: Array<{ rig: RenRig; phase: number }> = [];
+  private villagerRigs: Array<{ rig: RenRig; phase: number; body: THREE.Object3D }> = [];
+  /**
+   * Authored residents: whole-body idle, since an imported mesh has no bones.
+   * `object` is a wrapper round the model, and only it breathes and turns:
+   * the model's own scale is what fits it to its height (docs/40).
+   */
+  private readonly villagerBodies: Array<{
+    body: THREE.Object3D;
+    object: THREE.Object3D;
+    phase: number;
+    restYaw: number;
+  }> = [];
   private villagerSway = 0;
+  /** The flame in the lamp Bea carries: lit from dusk (docs/41). */
+  private beaFlame: THREE.MeshToonMaterial | null = null;
+  private cats: Cats | null = null;
+  /** Koi, frogs and butterflies (docs/40). */
+  private wildlife: Wildlife | null = null;
+  /** Thunder in heavy rain (docs/41). */
+  private readonly storm = new Storm();
+  /** Where everything goes, decided before the ground was built. */
+  private layout!: WorldLayout;
   private fireflies!: Fireflies;
+  private petals!: Petals;
   private readonly firefliesColour = new THREE.Color();
 
-  private parcelVisual: { group: THREE.Group; glow: THREE.PointLight; core: THREE.Mesh } | null =
+  private parcelVisual: { group: THREE.Group; glow: THREE.SpotLight; core: THREE.Mesh } | null =
     null;
+  /** The bone the lantern hangs from, if the character has hands. */
+  private parcelHand: THREE.Object3D | null = null;
+  private readonly parcelVelocity = new THREE.Vector3();
   private carriedWeight: ParcelWeight = 'light';
   /** Whatever the parcel was parented to — a hand socket, or the body. */
   private parcelParent: THREE.Object3D | null = null;
   private currentDistrict: DistrictId | null = null;
   private bobTimer = 0;
+  /** Seconds left of a one-shot (a celebration) that locomotion must not cut off. */
+  private oneShotTimer = 0;
   private lastDelta = 1 / 60;
   private menuMode = false;
   private menuOrbit = 0;
+  /** Seconds since the run began, for the slow drift in the sky. */
+  private skyClock = 0;
 
   constructor(
     private readonly renderer: RendererService,
@@ -137,10 +300,113 @@ export class PlanetScene implements IScene {
     this.quests = new QuestSystem(bus);
     this.dialogue = new DialogueSystem(bus);
     this.shards = new ShardSystem(bus);
+    this.journal = new JournalSystem(bus);
+    this.journal.deliveryTotal = CONTRACTS.length;
+    this.spells = new SpellSystem(bus);
+  }
+
+  /** Looking through the postcard camera. */
+  private photoMode = false;
+  /** Set by the shutter; the next drawn frame is developed into a postcard. */
+  private developing: string | null = null;
+  private festivalClock = 0;
+  /** Seconds until a resident lets the next sky lantern go. */
+  private festivalLanternClock = 3;
+  private readonly talkTurn = new Map<string, number>();
+
+  get isPhotoMode(): boolean {
+    return this.photoMode;
+  }
+
+  /** Raise or lower the postcard camera. */
+  setPhotoMode(active: boolean): void {
+    if (active === this.photoMode) return;
+    if (active && (this.playerLocked || this.menuMode || this.paused)) return;
+    this.photoMode = active;
+    this.rig.setPhotoMode(active);
+    this.bus.emit('photo:modeChanged', { active });
+  }
+
+  /** What a resident says when there is no parcel between you. */
+  private smallTalk(npcId: string): void {
+    const talk = SMALL_TALK[npcId];
+    const npc = npcById(npcId);
+    if (!talk || !npc || this.dialogue.isActive) return;
+    const lines = this.districts.get(npc.district).lit ? talk.lit : talk.dark;
+    if (lines.length === 0) return;
+    const turn = this.talkTurn.get(npcId) ?? 0;
+    this.talkTurn.set(npcId, turn + 1);
+    this.setPlayerLocked(true);
+    void this.dialogue
+      .start(`${npcId}:talk`, [{ speaker: npc.displayName, text: lines[turn % lines.length]! }])
+      .finally(() => this.setPlayerLocked(false));
+  }
+
+  /**
+   * The festival: fireworks over the mountain every evening once every
+   * district is lit, from the golden hour into the small hours. A burst
+   * every second or two, a long way off and high up.
+   */
+  private updateFestival(dt: number): void {
+    if (this.illuminationFraction < 0.999 || this.menuMode) return;
+    const height = this.environment.sunHeight;
+    const hour = this.clock.hour;
+    if (isLanternHour(height, hour)) this.festivalLanterns(dt);
+    if (!isFestivalNight(height, hour)) return;
+    this.festivalClock -= dt;
+    if (this.festivalClock > 0) return;
+    this.festivalClock = 0.7 + Math.random() * 1.6;
+
+    const player = this.controller.smoothedPosition;
+    const up = _emitUp.copy(player).normalize();
+    const toward = this.environment.landmarkDirection;
+    const side = _emitPos.crossVectors(toward, up).normalize();
+    const origin = player
+      .clone()
+      .addScaledVector(toward, 26 + Math.random() * 16)
+      .addScaledVector(side, (Math.random() - 0.5) * 44)
+      .addScaledVector(up, 15 + Math.random() * 9);
+    const colour = new THREE.Color().setHSL(Math.random(), 0.85, 0.62);
+    this.particles.emit({
+      position: origin,
+      count: 70,
+      colour,
+      speed: [3.5, 7.5],
+      life: [1.1, 2.0],
+      size: [0.22, 0.4],
+      direction: up,
+      spread: Math.PI,
+      gravity: up.clone().multiplyScalar(-2.4),
+      drag: 1.3,
+    });
+    this.bus.emit('festival:burst', { x: origin.x, y: origin.y, z: origin.z });
+  }
+
+  /**
+   * The residents' own sky lanterns: every few seconds someone within sight
+   * of her lets one go, so the sky over the festival fills whether she casts
+   * or not, and hers join theirs.
+   */
+  private festivalLanterns(dt: number): void {
+    this.festivalLanternClock -= dt;
+    if (this.festivalLanternClock > 0) return;
+    this.festivalLanternClock = 3.5 + Math.random() * 4;
+    const near = [...this.npcObjects.values()].filter(
+      (npc) => npc.position.distanceTo(this.player.object3D.position) < 45,
+    );
+    const resident = near[Math.floor(Math.random() * near.length)];
+    if (!resident) return;
+    _emitUp.copy(resident.position).normalize();
+    this.spellEffects.releaseLantern(_emitPos.copy(resident.position).addScaledVector(_emitUp, 1.3));
   }
 
   async onEnter(): Promise<void> {
     this.bus.emit('scene:willEnter', { id: this.id });
+
+    // Layout before terrain: the ground is levelled under the buildings, so
+    // it has to know where they are before it is displaced.
+    this.layout = planWorld();
+    this.terrain.rebuild();
 
     this.buildEnvironment();
     this.buildLighting();
@@ -149,12 +415,7 @@ export class PlanetScene implements IScene {
     this.buildCast();
     this.buildShardsAndThermals();
 
-    this.illumination = new IlluminationSystem(
-      this.bus,
-      this.districts,
-      this.music,
-      this.ambient,
-    );
+    this.illumination = new IlluminationSystem(this.bus, this.districts, this.music);
     this.registerDistrictLamps();
 
     this.delivery = new DeliverySystem(
@@ -171,12 +432,43 @@ export class PlanetScene implements IScene {
       },
     );
 
-    // Ignition throws motes up from each lamp as it catches.
+    // Ignition throws motes up from each lamp as it catches. The last one to
+    // catch runs the day on to the festival's evening, the lamps and the sky
+    // together.
     this.bus.on('district:igniting', ({ district }) => {
       this.burstDistrict(district as DistrictId);
+      if (this.districts.all.every((d) => d.lit)) this.beginFestivalEvening();
     });
 
+    this.activities = new Activities({
+      scene: this.world.scene,
+      bus: this.bus,
+      interaction: this.interaction,
+      journal: this.journal,
+      collision: this.collision,
+      landmarks: {
+        lighthouse: this.layout.lighthouse,
+        seaTorii: this.layout.seaTorii?.position ?? null,
+        shrine: this.layout.shrine.hall.position,
+      },
+      residents: this.npcObjects,
+      cats: () => this.cats?.positions().map((cat) => cat.position) ?? [],
+      mountain: () => this.environment.landmarkDirection,
+      cullables: this.cullables,
+    });
+    this.bus.on('cat:petted', ({ index, friend }) => {
+      if (friend) this.journal.add('cat', String(index));
+    });
+    this.bus.on('delivery:completed', () => {
+      this.journal.setDeliveries(this.quests.completedCount);
+      this.spells.setDeliveries(this.quests.completedCount);
+    });
+    this.buildSpells();
+    this.bus.on('dialogue:started', () => this.setPhotoMode(false));
+
     this.rig.addOccluders(this.cameraOccluders);
+    this.occludersRegistered = true;
+    this.flushObstacles();
 
     this.quests.reevaluate();
     this.bus.emit('scene:entered', { id: this.id });
@@ -186,13 +478,14 @@ export class PlanetScene implements IScene {
 
   setPaused(paused: boolean): void {
     this.paused = paused;
-    this.input.setEnabled(!paused && !this.playerLocked);
+    // Never during the menu: input on also locks the pointer for mouse look.
+    this.input.setEnabled(!paused && !this.playerLocked && !this.menuMode);
   }
 
   /** Freeze the player during conversations without pausing the world. */
   setPlayerLocked(locked: boolean): void {
     this.playerLocked = locked;
-    this.input.setEnabled(!locked && !this.paused);
+    this.input.setEnabled(!locked && !this.paused && !this.menuMode);
   }
 
   /**
@@ -207,11 +500,50 @@ export class PlanetScene implements IScene {
     completedContracts: readonly string[];
     litDistricts: readonly string[];
     collectedShards: readonly string[];
+    journal: JournalData;
+    hour?: number | null;
   }): void {
     this.quests.restore(progress.completedContracts);
     this.illumination.restore(progress.litDistricts);
     this.shards.restore(progress.collectedShards);
+    this.journal.restore(progress.journal, progress.completedContracts.length);
+    this.spells.setDeliveries(progress.completedContracts.length, false);
+    this.activities.refresh();
     this.refreshNpcPrompts();
+    // The hour she left at; a world not yet out in opens in the morning. The
+    // weather starts fair from there.
+    if (typeof progress.hour === 'number') this.clock.set(progress.hour);
+    this.weather.reset(this.clock.hour);
+    // A finished game keeps the festival's evening if the day is held, and
+    // its evenings clear.
+    if (this.illuminationFraction > 0.999) {
+      this.clock.setStill(FESTIVAL_HOUR, true);
+      this.weather.setFestival(true);
+    }
+  }
+
+  /**
+   * The festival's evening. If it is still day, the hours run on to the
+   * golden hour in a few seconds, the way a film shows a day going by; a held
+   * day (Settings) is held there from now on.
+   */
+  private beginFestivalEvening(): void {
+    // The sky clears for it, and the evenings after stay clear.
+    this.weather.setFestival(true);
+    this.weather.clearUp();
+    this.clock.setStill(FESTIVAL_HOUR);
+    const hour = this.clock.hour;
+    if (this.clock.isTurning && hour >= 5 && hour < FESTIVAL_HOUR - 0.02) this.clock.hurryTo(FESTIVAL_HOUR);
+  }
+
+  /** Let the day turn, or hold it (Settings). `instant` at boot, so a load does not open on a time-lapse. */
+  setDayCycle(turning: boolean, instant = false): void {
+    this.clock.setTurning(turning, instant);
+  }
+
+  /** Weather on, or fair for good (Settings). */
+  setWeather(enabled: boolean): void {
+    this.weather.setEnabled(enabled);
   }
 
   /**
@@ -222,23 +554,60 @@ export class PlanetScene implements IScene {
    * system owns a reset symmetrical with its restore, so this is cheap.
    */
   resetRun(): void {
+    this.clock.reset();
+    this.weather.reset(this.clock.hour);
     this.quests.reset();
     this.illumination.reset();
     this.shards.reset();
+    this.journal.reset();
+    this.spells.reset();
+    this.spellEffects.reset();
+    this.activities.reset();
+    this.setPhotoMode(false);
+    this.talkTurn.clear();
     this.warmth.clear();
     this.detachParcel();
     this.particles.clear();
     this.refreshNpcPrompts();
 
+    const spawn = this.spawnPoint();
+    this.controller.teleport(spawn.position, spawn.forward);
+    this.rig.reset(spawn.position, this.openingView(spawn));
+    this.composeSky(spawn);
+  }
+
+  /**
+   * The camera's first heading: off her shoulder, not straight behind her,
+   * so she does not stand in front of the man she is about to talk to.
+   */
+  private openingView(spawn: { position: THREE.Vector3; forward: THREE.Vector3 }): THREE.Vector3 {
+    return spawn.forward.clone().applyAxisAngle(spawn.position.clone().normalize(), 0.5);
+  }
+
+  /**
+   * Stand the mountain a little to the right of the opening view, so the
+   * first frame of a run has the postmaster, his office and Fuji in it.
+   */
+  private composeSky(spawn: { position: THREE.Vector3; forward: THREE.Vector3 }): void {
+    const up = spawn.position.clone().normalize();
+    this.environment.resetFrame(spawn.position, spawn.forward.clone().applyAxisAngle(up, 0.12));
+  }
+
+  /**
+   * Where a run begins: a few steps from the postmaster, facing him, so the
+   * first thing on screen is the person with the first thing to say.
+   */
+  private spawnPoint(): { position: THREE.Vector3; forward: THREE.Vector3 } {
     const odd = npcById('odd');
-    if (odd) {
-      const spawn = surfacePoint({ lat: odd.at.lat - 2.2, lon: odd.at.lon + 1.4 }, 0.2);
-      this.player.object3D.position.copy(spawn);
-      this.controller.velocity.set(0, 0, 0);
-      _forward.set(0, 1, 0).projectOnPlane(spawn.clone().normalize());
-      if (_forward.lengthSq() < 1e-6) _forward.set(1, 0, 0);
-      this.rig.reset(spawn, _forward.normalize());
-    }
+    const position = odd
+      ? surfacePoint({ lat: odd.at.lat - 2.2, lon: odd.at.lon + 1.4 }, 0.2)
+      : PlanetTerrain.findSpawn();
+    const up = position.clone().normalize();
+    const forward = odd
+      ? surfacePoint(odd.at, 0).sub(position).projectOnPlane(up)
+      : new THREE.Vector3(0, 1, 0).projectOnPlane(up);
+    if (forward.lengthSq() < 1e-6) forward.set(1, 0, 0).projectOnPlane(up);
+    return { position, forward: forward.normalize() };
   }
 
   /**
@@ -253,11 +622,37 @@ export class PlanetScene implements IScene {
     // The shadow frustum is sized tightly around the player for gameplay. From
     // the menu's orbital camera that box is visible as a hard rectangular seam
     // across the planet, so shadows come off entirely while in orbit.
-    if (this.sun) this.sun.castShadow = !active && this.renderer.renderer.shadowMap.enabled;
+    if (this.environment) {
+      this.environment.sun.castShadow = !active && this.renderer.renderer.shadowMap.enabled;
+    }
     if (!active) {
       this.player.object3D.getWorldDirection(_forward);
-      this.rig.reset(this.controller.smoothedPosition, _forward);
+      this.rig.reset(
+        this.controller.smoothedPosition,
+        this.openingView({ position: this.controller.smoothedPosition, forward: _forward }),
+      );
     }
+  }
+
+  /** How far into dawn the sky is, for tooling and tests. */
+  get skydomeDawn(): number {
+    return this.environment?.dawn ?? 0;
+  }
+
+  /**
+   * The hour and how high the sun is, for the clock on the HUD. From the
+   * clock itself, not the sky, which is drawn a step later in the frame: after
+   * a jump in the hour the dial would paint the old sky.
+   */
+  /** What the day is like for the creatures: whether the sun is up, the dark, the rain. */
+  private get wildlifeConditions(): { sunHeight: number; night: number; rain: number } {
+    return { sunHeight: this.environment.sunHeight, night: this.environment.night, rain: this.weather.state.rain };
+  }
+
+  get dayReading(): { hour: number; sunHeight: number; cloud: number; rain: number } {
+    const hour = this.clock.hour;
+    const { cloud, rain } = this.weather.state;
+    return { hour, sunHeight: sunDirection(hour, _dialSun).y, cloud, rain };
   }
 
   get isMenuMode(): boolean {
@@ -307,26 +702,127 @@ export class PlanetScene implements IScene {
       this.player.object3D.getWorldDirection(_forward);
       this.interaction.update(this.player.object3D.position, _forward);
 
+      if (this.input.wasPressed('camera')) this.setPhotoMode(!this.photoMode);
+      if (this.input.wasPressed('journal')) this.bus.emit('ui:requestJournal');
+      if (this.input.wasPressed('pause')) this.bus.emit('ui:requestPause');
+      for (const [index, action] of (['spell1', 'spell2', 'spell3', 'spell4', 'spell5'] as const).entries()) {
+        if (!this.input.wasPressed(action)) continue;
+        this.input.consume(action);
+        const id = SpellEffects.slot(index);
+        if (id) this.castSpell(id);
+      }
+
       if (this.input.wasPressed('interact')) {
         this.input.consume('interact');
-        this.interaction.activate();
+        if (this.photoMode) this.pressShutter();
+        else this.interaction.activate();
       }
     }
+  }
+
+  /**
+   * Cast a spell, if she can. Ignored while the game is not hers to play —
+   * on the menu, paused, or mid-conversation.
+   */
+  castSpell(id: SpellId): void {
+    if (this.paused || this.menuMode || this.playerLocked) return;
+    this.spellEffects.cast(id);
+  }
+
+  /** Where the thread goes: whoever is waiting, else the nearest lost shard. */
+  private threadTarget(out: THREE.Vector3): THREE.Vector3 | null {
+    const objective = this.objectiveTarget;
+    if (objective) {
+      out.copy(objective.position);
+      // A person's chest; a course lantern's flame.
+      return out.addScaledVector(_emitUp.copy(out).normalize(), objective.kind === 'course' ? 0.6 : 1.25);
+    }
+    const from = this.player.object3D.position;
+    let best = Infinity;
+    for (const shard of this.shards.uncollectedPositions()) {
+      const distance = shard.distanceToSquared(from);
+      if (distance < best) {
+        best = distance;
+        out.copy(shard);
+      }
+    }
+    return best < Infinity ? out : null;
+  }
+
+  private buildSpells(): void {
+    this.spellEffects = new SpellEffects({
+      scene: this.world.scene,
+      bus: this.bus,
+      collision: this.collision,
+      particles: this.particles,
+      spells: this.spells,
+      hand: (out) => {
+        if (this.parcelVisual) return this.parcelVisual.group.getWorldPosition(out);
+        const hand = this.character?.getSocket('hand_R');
+        if (hand) return hand.getWorldPosition(out);
+        const feet = this.controller.smoothedPosition;
+        return out.copy(feet).addScaledVector(_emitUp.copy(feet).normalize(), 1.05);
+      },
+      feet: () => this.controller.smoothedPosition,
+      grounded: () => this.controller.grounded,
+      threadTarget: (out) => this.threadTarget(out),
+      carryingHeavy: () => this.carriedWeight === 'heavy',
+      busy: () => this.photoMode || this.dialogue.isActive,
+      gesture: () => {
+        if (this.controller.state === 'idle' && !this.glide.isGliding && !this.parcelVisual) {
+          this.playOneShot('handoff', 1.1);
+        }
+      },
+      camera: () => this.renderer.camera,
+      hiddenFinds: () => [...this.shards.uncollectedPositions(), ...this.activities.hiddenFinds()],
+      mountain: () => this.environment.landmarkDirection,
+    });
+    this.bus.on('ui:requestCast', ({ id }) => this.castSpell(id as SpellId));
+  }
+
+  /** Take the picture the viewfinder is showing. */
+  pressShutter(): void {
+    if (!this.photoMode) return;
+    const card = this.activities.shoot(this.renderer.camera);
+    if (card) this.developing = card.id;
   }
 
   update(dt: number): void {
     if (this.paused) return;
     this.lastDelta = dt;
     this.world.update(dt);
-    this.updateSun();
     this.illumination.update(dt);
+    this.lampLights.update(this.player.object3D.position);
     this.shards.update(dt, this.player.object3D.position);
     this.syncCharacterAnimation(dt);
+    this.activities.update(dt, this.controller.smoothedPosition);
+    if (!this.menuMode) {
+      this.clock.update(dt);
+      this.weather.update(this.clock.hour);
+      this.spells.tick(dt);
+      this.spellEffects.update(dt);
+    }
+    this.updateFestival(dt);
+    if (this.character) {
+      // She is behind the lens, not in front of it.
+      this.character.object3D.visible = this.rig.photoAmount < 0.5;
+    }
     this.updateCharacterTint();
     this.updateVillagers(dt);
+    this.terrain.update(dt);
+    updateTrees(dt);
+    this.obstacleClock += dt;
+    if (this.obstaclesDirty && this.obstacleClock > 0.5) this.flushObstacles();
+    this.grass?.update(dt, this.controller.smoothedPosition, this.renderer.camera);
+    this.cats?.update(dt, this.player.object3D.position, this.renderer.camera.position);
+    this.wildlife?.update(dt, this.player.object3D.position, this.renderer.camera.position, this.wildlifeConditions);
     this.updateFireflies(dt);
+    this.updatePetals(dt);
     this.updateParcelVisual(dt);
     this.updateLighthouse();
+    this.updateWindows();
+    this.updateBea(dt);
+    this.updateSteam(dt);
     this.updateSky();
     this.particles.update(dt, this.renderer.camera);
     this.trackDistrict();
@@ -341,10 +837,41 @@ export class PlanetScene implements IScene {
     if (this.paused) return;
     this.world.lateUpdate(dt);
 
-    if (this.menuMode) this.updateMenuCamera(dt);
-    else this.rig.update(dt, this.controller.smoothedPosition);
+    if (this.menuMode) {
+      this.updateMenuCamera(dt);
+    } else {
+      this.rig.update(dt, this.controller.smoothedPosition, this.controller.planarSpeed);
+    }
+    // After the camera has moved: the sky is centred on it.
+    this.environment.update(
+      {
+        anchor: this.controller.smoothedPosition,
+        camera: this.renderer.camera,
+        illumination: this.illuminationFraction,
+        elapsed: this.skyClock,
+        menu: this.menuMode,
+        hour: this.clock.hour,
+        weather: this.weather.state,
+      },
+      dt,
+    );
+    this.updateRain(dt);
+    this.updateStorm(dt);
+    this.updateDrips(dt);
+    // The ground follows the rain, a little behind it, and its puddles show the sky.
+    const wet = this.terrain.wetUniforms;
+    wet.uTerrainWet.value = this.menuMode ? 0 : this.weather.state.wet;
+    wet.uPuddleSky.value.copy(this.environment.hazeColour).multiplyScalar(0.75);
+    // Night is painted by the grade pass, or, on a tier without one, by
+    // every material's fog chunk.
+    const night = this.menuMode ? 0 : this.environment.night;
+    const graded = this.renderer.postFX.isEnabled;
+    this.renderer.postFX.setNight(graded ? night : 0);
+    this.renderer.postFX.setOvercast(this.menuMode ? 0 : this.weather.state.cloud);
+    atmosphereUniforms.atmoNight.value = graded ? 0 : night;
     this.cullBelowHorizon();
-
+    this.cullInstancesBelowHorizon(dt);
+    if (this.photoMode) this.activities.frame(this.renderer.camera);
     if (this.character) {
       this.player.object3D.getWorldDirection(_charFacing);
       this.character.lateUpdate(this.renderer.camera, _charFacing);
@@ -352,13 +879,35 @@ export class PlanetScene implements IScene {
   }
 
   render(): void {
+    // The mirror first: the water samples it in the main pass.
+    if (!this.menuMode && !this.renderer.isContextLost) {
+      this.waterReflection?.render(
+        this.world.scene,
+        this.renderer.camera,
+        this.terrain.water,
+        this.lastDelta,
+      );
+    }
     this.renderer.render(this.world.scene, this.lastDelta);
+
+    // Develop the postcard from the frame that was just drawn: the drawing
+    // buffer is only guaranteed to hold it until this task ends.
+    if (this.developing) {
+      const id = this.developing;
+      this.developing = null;
+      const image = this.renderer.snapshot(320, 200);
+      if (image) this.bus.emit('photo:developed', { id, image });
+    }
   }
 
   dispose(): void {
-    this.skydome.dispose();
+    this.environment.dispose();
+    this.grass?.dispose();
+    this.waterReflection?.dispose();
     this.fireflies.dispose();
+    this.rain.dispose();
     this.particles.dispose();
+    this.spellEffects.dispose();
     this.character?.dispose();
     this.interaction.clear();
     this.shards.clear();
@@ -371,18 +920,18 @@ export class PlanetScene implements IScene {
   // ── queries used by the HUD ─────────────────────────────────────────────
 
   /** Where the compass should point: the giver, then the recipient. */
-  get objectiveTarget(): { position: THREE.Vector3; hint: string } | null {
+  get objectiveTarget(): { position: THREE.Vector3; hint: string; title: string; kind: 'course' | 'deliver' | 'collect' } | null {
+    const lantern = this.activities?.courseTarget;
+    if (lantern) return { position: lantern, hint: '', title: '', kind: 'course' };
     const active = this.quests.active;
     if (active) {
       const object = this.npcObjects.get(active.def.recipient);
-      if (object) return { position: object.position, hint: active.def.hint };
+      if (object) return { position: object.position, hint: active.def.hint, title: active.def.title, kind: 'deliver' };
     }
     const next = this.quests.nextAvailable;
     if (next) {
       const object = this.npcObjects.get(next.def.giver);
-      if (object) {
-        return { position: object.position, hint: 'The postmaster has work for you.' };
-      }
+      if (object) return { position: object.position, hint: '', title: '', kind: 'collect' };
     }
     return null;
   }
@@ -406,9 +955,15 @@ export class PlanetScene implements IScene {
       markers.push({ position: object.position, kind: 'npc', label: id });
     }
 
-    for (const shard of this.shards.uncollectedPositions()) {
-      markers.push({ position: shard, kind: 'shard' });
+    // Shards and keepsakes are on the dial only once she has earned the
+    // compass that finds them; until then they are for eyes, not instruments.
+    const compass = this.journal.owns('compass');
+    if (compass) {
+      for (const shard of this.shards.uncollectedPositions()) {
+        markers.push({ position: shard, kind: 'shard' });
+      }
     }
+    markers.push(...this.activities.markers(compass));
 
     return markers;
   }
@@ -427,56 +982,73 @@ export class PlanetScene implements IScene {
 
   private buildEnvironment(): void {
     const scene = this.world.scene;
-    // No flat clear colour: the dome's gradient follows the player's local up,
-    // which a fixed background cannot do on a planet you can walk right around.
-    scene.fog = new THREE.Fog('#1b2033', 40, 190);
-
-    this.skydome = new Skydome();
-    scene.add(this.skydome.mesh);
+    // No flat clear colour and no flat fog: the sky's gradient follows the
+    // player's local up, and the air thickens toward sea level, neither of
+    // which a fixed background or depth fog can do on a planet you can walk
+    // right around. See Environment and engine/render/Atmosphere.
+    const shadows = this.renderer.renderer.shadowMap.enabled;
+    this.environment = new Environment(
+      scene,
+      this.renderer.renderer,
+      shadows,
+      this.renderer.tier === 'high' ? 2048 : 1024,
+    );
 
     this.fireflies = new Fireflies();
     scene.add(this.fireflies.mesh);
 
+    this.rain = new Rain(this.renderer.tier);
+    scene.add(this.rain.mesh);
+    this.weather.reset(this.clock.hour);
+
+    this.petals = new Petals();
+    scene.add(this.petals.mesh);
+
     scene.add(this.terrain.mesh);
     scene.add(this.terrain.water);
     this.collision.build(this.terrain.mesh);
+
+    // After the terrain is painted: the field grows where the paint says
+    // grass, and nowhere else. Thinner on weaker tiers — it is the single
+    // largest thing in the frame by triangle count.
+    const density = { low: 1.8, medium: 4.2, high: 6.5 }[this.renderer.tier];
+    this.grass = new GrassField(this.terrain.mesh.geometry, WORLD_SEED + 5, density);
+    scene.add(this.grass.group);
+
+    this.waterReflection = new WaterReflection(
+      this.renderer.renderer,
+      this.terrain.waterUniforms,
+      SEA_LEVEL_RADIUS,
+      this.renderer.tier,
+    );
+    this.waterReflection.setWetPoints(openWater(3000));
     this.addStars(scene);
     scene.add(this.particles.mesh);
+
   }
 
   private buildLighting(): void {
     const scene = this.world.scene;
 
-    // Dusk, but legible: the planet is dim, not black. Characters still have
-    // to be readable before their district is lit.
-    this.ambient = new THREE.HemisphereLight(0x8894b4, 0x242a3a, 0.95);
-    scene.add(this.ambient);
-
-    this.sun = new THREE.DirectionalLight(0xffd9a0, 1.5);
-    this.sun.castShadow = this.renderer.renderer.shadowMap.enabled;
-    if (this.sun.castShadow) {
-      this.sun.shadow.mapSize.set(1024, 1024);
-      const cam = this.sun.shadow.camera;
-      cam.near = 1;
-      cam.far = 160;
-      cam.left = cam.bottom = -25;
-      cam.right = cam.top = 25;
-      cam.updateProjectionMatrix();
-      this.sun.shadow.bias = -0.0004;
-      this.sun.shadow.normalBias = 0.06;
-    }
-    scene.add(this.sun, this.sun.target);
+    // No lights of the player's own. There were two — a cool fill and a warm
+    // rim that rode with the camera — from when the planet opened in the
+    // dark. Under a daylight sky they did nothing she needed, and every lit
+    // fragment on screen paid for both.
+    // Street lamps borrow from a fixed set of lights, so walking past them
+    // never changes how many lights the scene has (LightPool).
+    this.lampLights = new LightPool({ low: 2, medium: 3, high: 5 }[this.renderer.tier]);
+    for (const light of this.lampLights.lights) scene.add(light);
   }
 
   private buildPlayer(): void {
-    // Spawn beside the postmaster, so the first thing on screen is the hook.
-    const odd = npcById('odd');
-    const spawn = odd
-      ? surfacePoint({ lat: odd.at.lat - 2.2, lon: odd.at.lon + 1.4 }, 0.2)
-      : PlanetTerrain.findSpawn();
+    const { position: spawn, forward } = this.spawnPoint();
 
     this.player = new Entity('player', new THREE.Group());
     this.player.object3D.add(createPlaceholderCharacter());
+    // Dark until there is a lantern to hang it from (see attachParcel).
+    this.parcelGlow = new THREE.SpotLight(0xffffff, 0, 7, Math.PI * 0.2, 0.7, 2);
+    this.parcelGlow.name = 'parcel-glow';
+    this.player.object3D.add(this.parcelGlow, this.parcelGlow.target);
     this.player.tags.add('player');
     this.player.object3D.position.copy(spawn);
 
@@ -489,6 +1061,10 @@ export class PlanetScene implements IScene {
         // The rig is created just below; the closure defers the lookup so the
         // controller always reads the current, stable tangent heading.
         heading: (out) => (this.rig ? this.rig.getHeading(out) : out.set(0, 0, 1)),
+        // The second reward of the journal: sandals that carry her faster.
+        speedScale: () => (this.journal.owns('geta') ? 1.12 : 1),
+        // Featherstep, while it holds. Built later; until then she is her own weight.
+        lightness: () => this.spellEffects?.lightness() ?? null,
       }),
     );
 
@@ -505,20 +1081,21 @@ export class PlanetScene implements IScene {
     );
 
     this.world.add(this.player);
+    this.controller.teleport(spawn, forward);
 
-    this.rig = new FollowRig(this.renderer.camera, this.input, this.collision);
-    const up = spawn.clone().normalize();
-    _forward.set(0, 1, 0).projectOnPlane(up);
-    if (_forward.lengthSq() < 1e-6) _forward.set(1, 0, 0).projectOnPlane(up);
-    this.rig.reset(spawn, _forward.normalize());
+    this.rig = new FollowRig(this.renderer.camera, this.input, this.collision, (deg) =>
+      this.renderer.setBaseFov(deg),
+    );
+    this.rig.reset(spawn, this.openingView({ position: spawn, forward }));
+    this.composeSky({ position: spawn, forward });
 
     this.bus.emit('player:spawned', { entityId: this.player.id });
   }
 
   private buildDistricts(): void {
     for (const def of DISTRICTS) {
-      const centre = this.districts.centreOf(def.id);
-      const positions = scatterAround(centre, def.lampCount, def.radius * 0.55, def.id.length * 977);
+      const plan = this.layout.districts.get(def.id)!;
+      const positions = plan.lamps;
 
       const lights: THREE.PointLight[] = [];
       const bulbs: THREE.Mesh[] = [];
@@ -530,6 +1107,8 @@ export class PlanetScene implements IScene {
         group.quaternion.copy(surfaceQuaternion(position));
         this.world.scene.add(group);
         this.cullables.push(group);
+        this.addObstacle(group);
+        this.lampLights.addSource(light);
 
         lights.push(light);
         bulbs.push(bulb);
@@ -540,18 +1119,116 @@ export class PlanetScene implements IScene {
       this.lampGroups.set(def.id, { district: def.id, lights, bulbs, delays });
 
       // District silhouettes — the landmarks the player navigates by, since the
-      // horizon is only 13.5 m away and there is no map screen.
-      const propSpots = scatterAround(
-        centre,
-        def.id === 'spire' ? 10 : 16,
-        def.radius * 0.7,
-        def.id.length * 613 + 7,
-      );
-      for (const mesh of buildDistrictProps(def.id, propSpots, def.id.length * 331)) {
+      // horizon is only 13.5 m away and there is no map screen. Where they go
+      // was decided in the layout, with the ground levelled under them.
+      const propSpots = plan.props;
+
+      // Authored Japanese architecture, where the district has buildings.
+      //
+      // The Landing and Bramblewood were rows of boxes with cone roofs. Four
+      // types rather than one, and split from a single scatter so the mix is
+      // deterministic and the separation already computed above still holds —
+      // a village reads as a village because the buildings *differ*, not
+      // because there are many of them.
+      //
+      // The Coil and Tidebreak keep their procedural pipes and boardwalks:
+      // those are the silhouettes that tell you which district you are in, and
+      // replacing them with houses would flatten five places into one.
+      // No minka: the generator fused a dead tree into its side and hung an
+      // annex off it, and from the crest of a hill it read as a house
+      // floating with a tree growing through it (docs/27).
+      const HOUSES: Array<[string, number]> = [
+        ['machiya', 4.2],
+        ['noren', 3.4],
+        ['shrine', 3.8],
+      ];
+
+      // Bramblewood is a wood, so it gets trees rather than a second village.
+      //
+      // Three species, not one: a stand of identical trees reads as wallpaper,
+      // and the whole reason the old green spheres failed was that every one of
+      // them was the same sphere. Sakura carries the season, bamboo carries the
+      // verticals, and the maple breaks the pink up with something warm.
+      const TREES: Array<[string, number]> = [
+        ['sakura', 5.5],
+        ['bamboo', 4.5],
+        ['momiji', 4.5],
+      ];
+
+      const IMPORTS = def.id === 'bramblewood' ? TREES : HOUSES;
+
+      if (def.id === 'landing' || def.id === 'bramblewood') {
+        IMPORTS.forEach(([name, height], slot) => {
+          const spots = propSpots.filter((_, i) => i % IMPORTS.length === slot);
+          const seed = def.id.length * 1300 + slot * 97;
+          if (name === 'sakura' || name === 'momiji') this.addTrees(name, spots, height, seed);
+          else void this.addImportedProp(name, spots, height, seed, {}, def.id);
+        });
+      } else if (def.id === 'spire') {
+        // The Spire (docs/37): weathered sea stacks and boulders round the
+        // lighthouse, bedded into the slope, and the keeper's cottage beside
+        // the path up to the tower (docs/38). Low enough, all of it, that the
+        // tower still rules the headland.
+        // Tall stacks on the headland only, near the tower; out where the
+        // Spire's ground runs into its neighbours', low boulders.
+        const tower = this.layout.lighthouse;
+        const headland = propSpots.filter((p) => p.distanceTo(tower) < 22);
+        const stacks = headland.filter((_, i) => i % 2 === 0);
+        const boulders = [...headland.filter((_, i) => i % 2 === 1), ...propSpots.filter((p) => p.distanceTo(tower) >= 22)];
+        void this.addImportedProp('sea_stack', stacks, 4.2, 3301, { scaleJitter: 0.25, sink: 0.25 });
+        void this.addImportedProp('rock_cluster', boulders, 1.6, 3307, { scaleJitter: 0.3, sink: 0.15 });
+        const keeper = this.layout.keeper;
+        void this.addImportedProp(
+          'keeper_cottage',
+          [keeper.position],
+          3.6,
+          3313,
+          { yaws: [keeper.yaw], scaleJitter: 0 },
+          'spire',
+        );
+        // Stone lanterns where the path to the tower begins and either side
+        // of the tower's door (docs/38); the district's own lamps line it.
+        void this.addImportedProp('ishidoro', this.layout.approach.lanterns, 1.5, 3319, { scaleJitter: 0 });
+      } else {
+        for (const mesh of buildDistrictProps(def.id, propSpots, def.id.length * 331)) {
+          this.world.scene.add(mesh);
+          if (def.id !== 'tidebreak') this.addObstacle(mesh);
+          // Scenery has to block the camera, or it parks inside a rock.
+          this.cameraOccluders.push(mesh);
+        }
+      }
+
+      // Village fittings, in every district including the Spire.
+      //
+      // The landmark props say *which* district you are in; they do not make it
+      // feel lived in. A gate to walk under, a lantern someone lit and a stall
+      // someone runs do — and scattering them wider than the landmarks fills
+      // the ground between districts, which was the emptiest part of the world.
+      const villageSpots = plan.village;
+      // Authored gates and lanterns, with the procedural stalls still carrying
+      // the rest.
+      //
+      // Split three ways from one scatter so the mix stays deterministic and
+      // nothing lands on top of anything else. The imports are loaded without
+      // awaiting for the same reason the cats are: decoration must never hold
+      // up the first frame.
+      // **Exactly one torii per district.**
+      //
+      // There were three, which across five districts is fifteen gates on a
+      // planet you can walk around in four minutes — and a torii is a
+      // *threshold*. Fifteen of them is a fence, and a fence means nothing.
+      // One, standing at the edge of the settlement, is an entrance.
+      const forLantern = villageSpots.filter((_, i) => i % 3 !== 0);
+      const forStall = villageSpots.filter((_, i) => i % 3 === 0);
+
+      for (const mesh of buildVillageSet(forStall, def.id.length * 449)) {
         this.world.scene.add(mesh);
-        // Scenery has to block the camera, or it parks inside a rock.
+        this.addObstacle(mesh);
         this.cameraOccluders.push(mesh);
       }
+
+      void this.addImportedProp('ishidoro', forLantern, 1.5, def.id.length * 331);
+      if (def.id === 'bramblewood') void this.buildShrinePrecinct(this.layout.shrine);
 
       // Ground cover: flowers, grass, mushrooms, pebbles. The world had trees
       // and lamps and bare ground between them, which reads as empty however
@@ -560,30 +1237,115 @@ export class PlanetScene implements IScene {
       // A district covers roughly 4,000 m² of surface, so a couple of hundred
       // plants is one every twenty metres — invisible. This is the density that
       // actually reads as ground cover when you are standing in it.
-      const coverSpots = scatterAround(
-        centre,
-        1000,
-        def.radius * 0.8,
-        def.id.length * 1231 + 3,
-      );
-      for (const mesh of buildGroundCover(def.id, coverSpots, def.id.length * 787)) {
+      for (const mesh of buildGroundCover(def.id, plan.cover, def.id.length * 787)) {
         this.world.scene.add(mesh);
       }
     }
 
-    // The Spire's lighthouse: tall enough to crest the horizon from outside its
-    // own district, which is what makes the final delivery navigable.
-    const spireCentre = this.districts.centreOf('spire');
-    const spirePoint = surfacePoint(
-      { lat: DISTRICTS[4]!.centre.lat, lon: DISTRICTS[4]!.centre.lon },
-      0,
+    this.buildWilderness();
+
+    // Cats, at the edges of every settlement.
+    //
+    // The one thing on screen with an apparent will of its own. A world can
+    // have buildings, lamps, grass and a sky and still feel abandoned, because
+    // none of those things *do* anything.
+    this.cats = new Cats(
+      catSpots(
+        DISTRICTS.map((d) => ({ centre: surfacePoint(d.centre, 0), radius: d.radius })),
+        3,
+      ),
     );
+    this.world.scene.add(this.cats.group);
+    // Loading is async and this build is not, so it is deliberately not
+    // awaited: the world is complete without cats, and a decorative asset must
+    // never hold up the first frame. They fade in when they arrive.
+    //
+    // No horizon culling on the group — it is one InstancedMesh now, and the
+    // instances span the planet, so culling the whole thing by its origin would
+    // blink every cat out at once.
+    void this.cats.load(import.meta.env.BASE_URL);
+    this.registerCats();
+
+    // Koi in the shallows, frogs on their banks, butterflies over the
+    // districts' open ground (docs/40). Like the cats, never waited for.
+    this.wildlife = new Wildlife(planWildlife(this.layout), this.bus);
+    this.world.scene.add(this.wildlife.group);
+    void this.wildlife.load(import.meta.env.BASE_URL);
+    // A meadow sown in sunshine draws butterflies to it.
+    this.bus.on('spell:cast', ({ id }) => {
+      if (id === 'meadow') this.wildlife?.attract(this.player.object3D.position, this.wildlifeConditions);
+    });
+    void this.loadVillagerModels();
+
+    // The Spire's lighthouse: tall enough to crest the horizon from outside its
+    // own district, which is what makes the final delivery navigable. Its door
+    // turned to the path up to it (docs/38).
+    const spirePoint = this.layout.lighthouse;
     const { group, lamp, light } = buildLighthouse();
     group.position.copy(spirePoint);
-    group.quaternion.copy(surfaceQuaternion(spirePoint));
+    group.quaternion.copy(surfaceQuaternion(spirePoint, this.layout.approach.doorYaw));
     this.world.scene.add(group);
     this.lighthouse = { lamp, light };
-    void spireCentre;
+
+    // Authored tower over the procedural one.
+    //
+    // The *lamp* stays procedural and keeps driving the light, because that is
+    // the thing the illumination system talks to and the thing the whole last
+    // delivery is about. Only the tower under it is replaced — swap the lamp
+    // too and the landmark stops responding to the game.
+    //
+    // So the procedural shaft is hidden rather than removed: the lamp and its
+    // point light are its children, and taking the group out would take them
+    // with it.
+    void this.replaceLighthouseTower(group, spirePoint);
+
+    // Tidebreak's landmark: a torii in the shallows, facing the shore. The
+    // one thing on the planet that stands in the water, which is what makes
+    // the sea a place rather than an edge.
+    const sea = this.layout.seaTorii;
+    if (sea) {
+      void this.addImportedProp('torii', [sea.position], 8.5, 13001, {
+        yaws: [sea.yaw],
+        scaleJitter: 0,
+      });
+    }
+  }
+
+  private steamClock = 0;
+
+  /**
+   * Steam off the Coil's springs.
+   *
+   * Continuous, so it is metered: one puff per vent every seventh of a second,
+   * and only for vents within earshot of the player. Additive particles are
+   * as bright as they are opaque, so the colour is a dim blue-grey — a white
+   * puff would bloom into a lamp.
+   */
+  private updateSteam(dt: number): void {
+    const vents = this.layout.vents;
+    if (vents.length === 0) return;
+    this.steamClock += dt;
+    if (this.steamClock < 0.14) return;
+    this.steamClock = 0;
+
+    const player = this.controller.smoothedPosition;
+    for (const vent of vents) {
+      if (vent.distanceToSquared(player) > 32 * 32) continue;
+      _emitUp.copy(vent).normalize();
+      this.particles.emit({
+        position: vent,
+        count: 1,
+        colour: STEAM,
+        speed: [0.45, 0.85],
+        life: [1.9, 2.9],
+        size: [0.28, 0.5],
+        direction: _emitUp,
+        spread: 0.3,
+        // Buoyant: steam speeds up as it rises rather than falling back.
+        gravity: _emitUp.clone().multiplyScalar(0.3),
+        drag: 0.5,
+      });
+    }
   }
 
   private readonly lampGroups = new Map<
@@ -610,7 +1372,12 @@ export class PlanetScene implements IScene {
         rig.root.position.y = 0;
         body.add(rig.root);
         // A slow idle sway, seeded per person so they are not synchronised.
-        this.villagerRigs.push({ rig, phase: Math.random() * Math.PI * 2 });
+        //
+        // Kept as the fallback that shows until the authored model arrives, and
+        // for good after that if it never does. A resident who is briefly a
+        // simple rig is a resident; a resident who is briefly nothing is a bug
+        // report about missing NPCs.
+        this.villagerRigs.push({ rig, phase: Math.random() * Math.PI * 2, body });
       } else {
         body.add(createVillager(npc.colour));
       }
@@ -625,13 +1392,17 @@ export class PlanetScene implements IScene {
       this.cullables.push(body);
       this.npcObjects.set(npc.id, body);
 
+      this.npcSpots.set(npc.id, position);
       this.interaction.register({
         id: `npc_${npc.id}`,
         position,
         radius: 2.4,
-        prompt: 'Talk',
+        prompt: t('prompt.talk'),
         enabled: true,
-        onInteract: () => void this.delivery.interactWith(npc.id),
+        onInteract: () => {
+          if (this.delivery.roleFor(npc.id)) void this.delivery.interactWith(npc.id);
+          else this.smallTalk(npc.id);
+        },
       });
     }
 
@@ -643,9 +1414,25 @@ export class PlanetScene implements IScene {
     this.bus.on('contract:available', refresh);
     this.refreshNpcPrompts();
 
-    this.bus.on('player:footstep', ({ position }) => {
+    this.bus.on('player:footstep', ({ position, surface }) => {
       _emitPos.set(position.x, position.y, position.z);
       _emitUp.copy(_emitPos).normalize();
+      if (this.weather.state.wet > 0.3 && surface !== 'wood' && surface !== 'metal') {
+        // Wet ground: a little water flicked up, falling back.
+        this.particles.emit({
+          position: _emitPos,
+          count: 4,
+          colour: SPLASH_COLOUR,
+          speed: [0.7, 1.6],
+          life: [0.2, 0.38],
+          size: [0.03, 0.06],
+          direction: _emitUp,
+          spread: 0.8,
+          gravity: _emitUp.clone().multiplyScalar(-6),
+          drag: 1.2,
+        });
+        return;
+      }
       this.particles.emit({
         position: _emitPos,
         count: 2,
@@ -702,7 +1489,8 @@ export class PlanetScene implements IScene {
       const object = this.npcObjects.get(npc.id);
       const ring = object?.children.find((c) => c.type === 'Mesh' && c !== object.children[0]);
 
-      this.interaction.setEnabled(`npc_${npc.id}`, role !== null);
+      // Everyone can be talked to; the ring marks who has business with her.
+      this.interaction.setEnabled(`npc_${npc.id}`, role !== null || SMALL_TALK[npc.id] !== undefined);
       if (ring) ring.visible = role !== null;
     }
   }
@@ -735,27 +1523,38 @@ export class PlanetScene implements IScene {
     this.carriedWeight = weight;
 
     const parcel = createParcel(colour);
+    // The lantern brings its own spot light; swap in the one the scene keeps,
+    // aimed the same way, so the scene's light count stays what it was.
+    const fresh = parcel.glow;
+    this.parcelGlow.position.copy(fresh.position);
+    this.parcelGlow.target.position.copy(fresh.target.position);
+    this.parcelGlow.color.copy(fresh.color);
+    this.parcelGlow.intensity = fresh.intensity;
+    fresh.target.removeFromParent();
+    fresh.removeFromParent();
+    fresh.dispose();
+    parcel.group.add(this.parcelGlow, this.parcelGlow.target);
+    parcel.glow = this.parcelGlow;
 
-    // Parent to the character's hand if it has one, so the lumen travels with
-    // the arm as it swings instead of floating alongside the body. Characters
-    // without a skeleton (a sprite) return null, and it falls back to a fixed
-    // offset — which is exactly what the socket contract is for.
-    const hand = this.character?.getSocket('hand_R') ?? null;
-    if (hand) {
-      parcel.group.position.set(0, 0, 0);
-      hand.add(parcel.group);
-      this.parcelParent = hand;
-    } else {
-      parcel.group.position.set(0.34, 1.0, 0.16);
-      this.player.object3D.add(parcel.group);
-      this.parcelParent = this.player.object3D;
-    }
+    // The lantern lives in the body's space and *follows* the hand on a
+    // spring, rather than being parented to the bone. Parented, it inherited
+    // every twist of the wrist and swung its light about; following, it hangs
+    // plumb below her fingers and lags a little, the way a held lantern does.
+    // Characters without a skeleton return no socket and it rides at the hip.
+    this.parcelHand = this.character?.getSocket('hand_R') ?? null;
+    parcel.group.position.set(0.3, 0.95, 0.14);
+    this.parcelVelocity.set(0, 0, 0);
+    this.player.object3D.add(parcel.group);
+    this.parcelParent = this.player.object3D;
 
     this.parcelVisual = parcel;
   }
 
   private detachParcel(): void {
     if (!this.parcelVisual) return;
+    // Park the spot light back on her, dark, before the lantern is thrown away.
+    this.parcelGlow.intensity = 0;
+    this.player.object3D.add(this.parcelGlow, this.parcelGlow.target);
     (this.parcelParent ?? this.player.object3D).remove(this.parcelVisual.group);
     this.parcelParent = null;
     this.parcelVisual.group.traverse((object) => {
@@ -765,6 +1564,7 @@ export class PlanetScene implements IScene {
       material?.dispose?.();
     });
     this.parcelVisual = null;
+    this.parcelHand = null;
     this.carriedWeight = 'light';
   }
 
@@ -776,24 +1576,54 @@ export class PlanetScene implements IScene {
     const active = this.quests.active;
     const warmth = active ? this.warmth.warmthOf(active.def.id) : 1;
 
-    // When held in a socket the arm supplies the motion, so the parcel only
-    // needs its own slow spin and a hint of float.
-    const inHand = this.parcelParent !== null && this.parcelParent !== this.player.object3D;
-    this.parcelVisual.group.position.y = inHand
-      ? Math.sin(this.bobTimer * 1.6 * Math.PI * 2) * 0.012
-      : 1.0 + Math.sin(this.bobTimer * 1.6 * Math.PI * 2) * 0.02;
-    this.parcelVisual.group.rotation.y += dt * 0.8;
+    // Where the hand is, in the body's frame; or the hip, without one.
+    const group = this.parcelVisual.group;
+    if (this.parcelHand) {
+      this.parcelHand.getWorldPosition(_parcelTarget);
+      this.player.object3D.worldToLocal(_parcelTarget);
+    } else {
+      _parcelTarget.set(0.3, 0.95 + Math.sin(this.bobTimer * 1.6 * Math.PI * 2) * 0.02, 0.14);
+    }
+    // A stiff, slightly under-damped spring: it sways a touch and settles at
+    // once. It used to be soft (≈1.9 Hz), which is the arm swing of a run, so
+    // it resonated and trailed half a stride behind her hand. Sub-stepped at a
+    // fixed rate so a slow frame advances it by the whole frame; clamping the
+    // step instead ran it in slow motion below 30 fps and the lag got worse.
+    const elapsed = Math.min(dt, 0.25);
+    const substeps = Math.max(1, Math.ceil(elapsed * 120));
+    const step = elapsed / substeps;
+    for (let i = 0; i < substeps; i++) {
+      _parcelPull.subVectors(_parcelTarget, group.position).multiplyScalar(PARCEL_STIFFNESS * step);
+      this.parcelVelocity.add(_parcelPull).multiplyScalar(Math.max(0, 1 - PARCEL_DAMPING * step));
+      group.position.addScaledVector(this.parcelVelocity, step);
+    }
+    // A long way off (a teleport, a respawn) it simply jumps.
+    if (group.position.distanceToSquared(_parcelTarget) > 1) {
+      group.position.copy(_parcelTarget);
+      this.parcelVelocity.set(0, 0, 0);
+    }
+    this.parcelVisual.core.rotation.y += dt * 0.8;
 
     const colour = new THREE.Color('#69a5d8').lerp(new THREE.Color('#f6bd60'), warmth);
     const material = this.parcelVisual.core.material as THREE.MeshStandardMaterial;
     material.emissive.copy(colour);
     material.color.copy(colour);
     this.parcelVisual.glow.color.copy(colour);
-    this.parcelVisual.glow.intensity = 1.1 + warmth * 1.1;
+    this.parcelVisual.glow.intensity = 2 + warmth * 3;
+  }
+
+  /** Play a clip once, holding off locomotion clips while she stands still. */
+  private playOneShot(clip: ClipName, seconds: number): void {
+    if (!this.character) return;
+    this.character.play(clip, true);
+    this.oneShotTimer = seconds;
   }
 
   /** The hand-off burst: lumen motes rising off the parcel as it changes hands. */
   private celebrate(): void {
+    // A character with a celebration clip jumps for joy; one without simply
+    // resolves it to its idle through the fallback chain.
+    this.playOneShot('celebrate', 2.4);
     const position = this.player.object3D.position.clone();
     _emitUp.copy(position).normalize();
     position.addScaledVector(_emitUp, 1.1);
@@ -814,37 +1644,16 @@ export class PlanetScene implements IScene {
   }
 
   /**
-   * The sky warms as the planet comes back.
-   *
-   * Background, fog and star brightness all track total illumination, so the
-   * change is visible even when you are standing in a district that is still
-   * dark — the whole world is coming back, not just the block you are on.
+   * The sky itself is the Environment's; what is left here is the clock that
+   * drifts the clouds, and the stars, which only the orbital menu shot shows.
    */
   private updateSky(): void {
-    const total = this.districts.all.reduce((sum, d) => sum + d.light, 0);
-    const fraction = total / Math.max(1, this.districts.all.length);
-
-    // The gradient axis is the player's local up — walk far enough and world +Y
-    // stops meaning "overhead". This has to run every frame because the player
-    // moves; the palette work below only runs when illumination changes.
-    _skyUp.copy(this.controller.smoothedPosition).normalize();
-    this.skydome.update(_skyUp, fraction);
-
-    if (Math.abs(fraction - this.skyLevel) < 0.002) return;
-    this.skyLevel = fraction;
-
-    const fog = this.world.scene.fog as THREE.Fog | null;
-    if (fog) {
-      // Fog must match the horizon band, or the terrain edge cuts against it.
-      this.skydome.horizonColour(fog.color, fraction);
-      // Visibility opens up as the world lights: dusk hides the far side.
-      fog.near = 40 + fraction * 30;
-      fog.far = 190 + fraction * 90;
-    }
-
+    this.skyClock += this.lastDelta;
     if (this.stars) {
       const material = this.stars.material as THREE.PointsMaterial;
-      material.opacity = Math.max(0, 1 - fraction * 0.85);
+      material.opacity = this.menuMode ? 0.9 : 0;
+      material.transparent = true;
+      this.stars.visible = this.menuMode;
     }
   }
 
@@ -874,13 +1683,104 @@ export class PlanetScene implements IScene {
     }
   }
 
+  /**
+   * Drops off the nearest roof's edge while the ground is wet: one every
+   * second or so when she is near a house, faster the wetter it is, each a
+   * sound at a point on the eaves (SoundBoard).
+   */
+  private updateDrips(dt: number): void {
+    const wet = this.menuMode ? 0 : this.weather.state.wet;
+    this.dripClock -= dt;
+    if (wet < 0.3 || this.dripClock > 0) return;
+    this.dripClock = THREE.MathUtils.lerp(1.6, 0.45, wet) * (0.6 + Math.random() * 0.8);
+    const at = this.controller.smoothedPosition;
+    let nearest: Shelter | null = null;
+    let best = 8 * 8;
+    for (const shelter of this.shelters) {
+      const d = shelter.position.distanceToSquared(at);
+      if (d < best) {
+        best = d;
+        nearest = shelter;
+      }
+    }
+    if (!nearest) return;
+    _dripUp.copy(nearest.position).normalize();
+    // A point on the eaves, on the side she is on, give or take.
+    _dripAt.copy(at).sub(nearest.position).projectOnPlane(_dripUp);
+    if (_dripAt.lengthSq() < 1e-6) _dripAt.set(1, 0, 0).projectOnPlane(_dripUp);
+    _dripAt.normalize().applyAxisAngle(_dripUp, (Math.random() - 0.5) * 1.6);
+    _dripAt.multiplyScalar(nearest.radius).add(nearest.position).addScaledVector(_dripUp, nearest.top * 0.4);
+    this.bus.emit('weather:drip', { x: _dripAt.x, y: _dripAt.y, z: _dripAt.z });
+  }
+
+  /** The shower round the camera: pale streaks by day, dim ones at night. */
+  /** Lightning and thunder in a downpour (docs/41). */
+  private updateStorm(dt: number): void {
+    const beat = this.storm.update(dt, this.menuMode ? 0 : this.weather.state.rain);
+    if (beat.flash > 0) this.environment.flash(beat.flash);
+    if (beat.thunder !== null) this.bus.emit('weather:thunder', { distance: beat.thunder });
+  }
+
+  private updateRain(dt: number): void {
+    const camera = this.renderer.camera;
+    const amount = this.menuMode ? 0 : this.weather.state.rain;
+    _rainUp.copy(camera.position).normalize();
+    const brightness = 1 - 0.75 * starlight(this.environment.sunHeight);
+    this.rain.update(
+      dt,
+      amount,
+      camera,
+      _rainUp,
+      this.environment.landmarkDirection,
+      brightness,
+      this.renderer.renderer.domElement.height,
+    );
+  }
+
+  /**
+   * Bea keeps the lighthouse. While the courier carries her the last lumen she
+   * waits at the tower's door, as the contract says; the rest of the time she
+   * is at home, at her cottage door (docs/38). She only ever moves while the
+   * courier is out of sight of both places, so nobody sees her blink across.
+   */
+  private updateBea(dt: number): void {
+    this.beaClock -= dt;
+    if (this.beaClock > 0) return;
+    this.beaClock = 1;
+    const body = this.npcObjects.get('bea');
+    const spot = this.npcSpots.get('bea');
+    if (!body || !spot) return;
+    const waiting = this.quests.active?.def.recipient === 'bea';
+    const place = waiting ? this.layout.approach.beaTower : this.layout.approach.beaHome;
+    _beaAt.copy(place.position).addScaledVector(_beaUp.copy(place.position).normalize(), 0.05);
+    if (body.position.distanceToSquared(_beaAt) < 0.01) return;
+    const her = this.controller.smoothedPosition;
+    const unseen = her.distanceTo(body.position) > 20 && her.distanceTo(_beaAt) > 20;
+    if (this.beaPlaced && !unseen) return;
+    body.position.copy(_beaAt);
+    body.quaternion.copy(surfaceQuaternion(_beaAt, place.yaw));
+    spot.copy(_beaAt);
+    this.interaction.moved('npc_bea');
+    this.beaPlaced = true;
+  }
+
+  /** Windows light as the sun goes down, in the districts that are lit. */
+  private updateWindows(): void {
+    const evening = this.menuMode ? 0 : windowsLit(this.environment.sunHeight);
+    // Bea's lamp is hers, not the district's: it is lit every evening.
+    if (this.beaFlame) this.beaFlame.emissiveIntensity = 0.4 + evening * 2.6;
+    for (const { glow, district } of this.windowGlows) glow.set(evening * this.districts.get(district).light);
+  }
+
   /** The lighthouse lamp tracks The Spire's illumination. */
   private updateLighthouse(): void {
     if (!this.lighthouse) return;
     const level = this.districts.get('spire').light;
-    const material = this.lighthouse.lamp.material as THREE.MeshToonMaterial;
-    material.emissiveIntensity = level * 3;
-    this.lighthouse.light.intensity = level * 40;
+    const material = this.lighthouse.lamp.material as THREE.MeshStandardMaterial;
+    material.emissiveIntensity = level * 2.2;
+    // Same physical-units correction as the street lamps, and more of it: the
+    // lighthouse is the one landmark meant to be visible across the district.
+    this.lighthouse.light.intensity = level * 26;
   }
 
   // ── per-frame helpers ───────────────────────────────────────────────────
@@ -888,6 +1788,8 @@ export class PlanetScene implements IScene {
   /** A slow high orbit of the planet, framing it whole behind the menu. */
   private updateMenuCamera(dt: number): void {
     this.menuOrbit += dt * 0.06;
+    // The orbital shot has no air between it and the world — Environment
+    // drops the fog in menu mode — and its sun keys the face we look at.
 
     const camera = this.renderer.camera;
     // Far enough that the whole planet sits in frame with sky around it — the
@@ -904,9 +1806,178 @@ export class PlanetScene implements IScene {
     camera.lookAt(0, 0, 0);
   }
 
+  /**
+   * Make every cat something you can crouch down to.
+   *
+   * Registered immediately rather than after the model loads, because the
+   * interaction is about the *place* a cat occupies, not about its art having
+   * arrived — and a prompt that appears a beat late for no visible reason is
+   * worse than one that is simply there.
+   *
+   * The radius is deliberately smaller than an NPC's. You should have to walk
+   * up to a cat.
+   */
+  private registerCats(): void {
+    const cats = this.cats;
+    if (!cats) return;
+
+    for (const { index, position } of cats.positions()) {
+      this.interaction.register({
+        id: `cat:${index}`,
+        position,
+        radius: 1.8,
+        prompt: t('prompt.pet'),
+        enabled: true,
+        onInteract: () => this.petCat(index, position),
+      });
+    }
+  }
+
+  /**
+   * Pet a cat.
+   *
+   * Three channels at once, which is what makes a small interaction land: the
+   * animal reacts, the world says something, and the player's own body
+   * acknowledges it. Any one alone reads as a stat changing.
+   */
+  private petCat(index: number, position: THREE.Vector3): void {
+    if (!this.cats?.pet(index)) return;
+
+    _emitUp.copy(position).normalize();
+    _emitPos.copy(position).addScaledVector(_emitUp, 0.35);
+
+    // Warm motes rather than hearts: the whole game speaks in light, and a
+    // heart icon would be the one place it borrowed someone else's vocabulary.
+    this.particles.emit({
+      position: _emitPos,
+      count: 12,
+      colour: SHARD_COLOUR,
+      speed: [0.4, 1.1],
+      life: [0.5, 1.0],
+      size: [0.03, 0.07],
+      direction: _emitUp,
+      spread: 1.1,
+      drag: 1.8,
+    });
+
+    // She crouches down and reaches out.
+    //
+    // This is the channel the first version was missing. From behind — which
+    // is where the camera lives — a facial expression is invisible, so she
+    // stood bolt upright while a cat wobbled and the whole interaction read as
+    // a number changing.
+    (this.character as { petGesture?: () => void })?.petGesture?.();
+
+    this.bus.emit('cat:petted', { index, friend: this.cats.isFriend(index) });
+  }
+
+  /** Queue an object's body-height footprint as collision. */
+  private addObstacle(object: THREE.Object3D): void {
+    this.obstacleBatches.push(colliderTriangles(object));
+    this.obstaclesDirty = true;
+  }
+
+  /** Rebuild the obstacle BVH from every batch so far. */
+  private flushObstacles(): void {
+    this.obstaclesDirty = false;
+    this.obstacleClock = 0;
+    const total = this.obstacleBatches.reduce((n, batch) => n + batch.length, 0);
+    const all = new Float32Array(total);
+    let offset = 0;
+    for (const batch of this.obstacleBatches) {
+      all.set(batch, offset);
+      offset += batch.length;
+    }
+    this.collision.setObstacles(all);
+  }
+
+  /**
+   * Scatter an imported model as one instanced draw.
+   *
+   * Fire-and-forget on purpose. Every caller is decoration, and a prop that
+   * fails to load should leave a gap in the scenery rather than an exception in
+   * the middle of world construction — `loadInstancedProp` already returns null
+   * instead of throwing, so this only has to handle the null.
+   */
+  private async addImportedProp(
+    name: string,
+    positions: THREE.Vector3[],
+    height: number,
+    seed: number,
+    options: Partial<InstancedPropOptions> = {},
+    district?: DistrictId,
+  ): Promise<void> {
+    const mesh = await loadInstancedProp(
+      `${import.meta.env.BASE_URL}assets/models/${name}.glb`,
+      positions,
+      seed,
+      { height, anchor: 'feet', scaleJitter: 0.12, harmonise: 0.08, ...options },
+    );
+    if (!mesh) return;
+
+    // Painted windows light at night in a lit district (WindowGlow). Before
+    // the mesh is first drawn: the glow is part of its shader.
+    const windows = WINDOWS[name];
+    if (windows && district) {
+      this.windowGlows.push({ glow: new WindowGlow(mesh.material as THREE.MeshToonMaterial, windows), district });
+    }
+    if (SHELTERING.has(name)) this.addShelters(mesh);
+
+    // Static from here on: only the copies over the horizon are drawn.
+    mesh.userData.horizonCull = true;
+    this.world.scene.add(mesh);
+    this.addObstacle(mesh);
+    // Instances span the planet, so the whole mesh must not be horizon-culled
+    // by its origin — that would blink every copy out at once. It still blocks
+    // the camera, which is what stops the rig parking inside a torii.
+    this.cameraOccluders.push(mesh);
+    this.rig?.addOccluders([mesh]);
+  }
+
+  /**
+   * A house's roof, as the rain sees it: a disc a little inside its widest
+   * footprint, up to most of its height (the eaves, not the ridge).
+   */
+  private addShelters(mesh: THREE.InstancedMesh): void {
+    mesh.geometry.computeBoundingBox();
+    const size = mesh.geometry.boundingBox!.getSize(_shelterSize);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, _shelterMatrix);
+      _shelterMatrix.decompose(_shelterPos, _shelterQuat, _shelterScale);
+      this.shelters.push({
+        position: _shelterPos.clone(),
+        radius: 0.47 * Math.max(size.x, size.z) * _shelterScale.x,
+        top: 0.8 * size.y * _shelterScale.y,
+      });
+    }
+    this.rain.setShelters(this.shelters);
+  }
+
   private syncCharacterAnimation(dt: number): void {
     if (!this.character) return;
+
+    // Hand the rig the body's actual motion before it poses anything. A
+    // generated gait that cannot see the speed it is meant to be walking at
+    // can only guess the cadence, and a guessed cadence slides.
+    if (this.character.setLocomotion) {
+      const position = this.player.object3D.position;
+      _characterUp.copy(position).normalize();
+      this.character.setLocomotion({
+        speed: this.controller.planarSpeed,
+        verticalSpeed: this.controller.velocity.dot(_characterUp),
+        grounded: this.controller.grounded,
+        turnRate: 0,
+      });
+    }
+
     this.character.update(dt);
+
+    // A one-shot plays out while she stands still; moving cuts it short.
+    if (this.oneShotTimer > 0) {
+      this.oneShotTimer -= dt;
+      if (this.controller.state === 'idle' && !this.glide.isGliding) return;
+      this.oneShotTimer = 0;
+    }
 
     if (this.glide.isGliding) {
       this.character.play('glide');
@@ -962,9 +2033,301 @@ export class PlanetScene implements IScene {
       rig.armL.rotation.x = Math.sin(t * 0.7) * 0.05;
       rig.armR.rotation.x = -Math.sin(t * 0.7) * 0.05;
     }
+
+    this.updateAuthoredVillagers(dt);
+  }
+
+  /**
+   * Life for a resident with no bones.
+   *
+   * Three things, and the third is the one that matters.
+   *
+   * **Breathing** and **a weight shift** keep them from being furniture — the
+   * shift is slower than the breath and on a different axis, because two sines
+   * at the same rate read as one wobble rather than as a body doing two things.
+   *
+   * **And they turn to face you.** A person who keeps looking at the horizon
+   * while you stand in front of them is scenery no matter how good the model
+   * is; one who turns is someone waiting for you. It only happens inside
+   * talking distance, and it eases rather than snaps, because a head that locks
+   * on instantly reads as a turret.
+   */
+  private updateAuthoredVillagers(dt: number): void {
+    if (this.villagerBodies.length === 0) return;
+
+    const player = this.controller.smoothedPosition;
+    const follow = 1 - Math.exp(-2.2 * dt);
+
+    for (const entry of this.villagerBodies) {
+      const t = this.villagerSway + entry.phase;
+
+      // Breathe, and shift weight. Small: at this scale a centimetre reads.
+      entry.object.scale.setScalar(1 + Math.sin(t * 1.15) * 0.011);
+      entry.object.position.y = Math.sin(t * 1.15) * 0.008;
+      entry.object.rotation.z = Math.sin(t * 0.43) * 0.026;
+
+      // Turn toward the player when they are close enough to talk to.
+      _villagerUp.copy(entry.body.position).normalize();
+      _villagerTo.copy(player).sub(entry.body.position);
+      const distance = _villagerTo.length();
+      _villagerTo.projectOnPlane(_villagerUp);
+
+      let wanted = entry.restYaw;
+      if (distance < 6 && _villagerTo.lengthSq() > 1e-6) {
+        _villagerTo.normalize();
+        _villagerFwd.set(0, 0, 1).applyQuaternion(entry.body.quaternion);
+        _villagerRight.copy(_villagerUp).cross(_villagerFwd).normalize();
+        wanted = Math.atan2(_villagerRight.dot(_villagerTo), _villagerFwd.dot(_villagerTo));
+      }
+
+      entry.object.rotation.y += (wanted - entry.object.rotation.y) * follow;
+    }
   }
 
   /** Motes follow the player, and multiply as the district around them wakes. */
+  /**
+   * Blossom density from how much blossom is actually nearby.
+   *
+   * A constant drift would say the whole planet is in bloom, and the trees are
+   * in one district. Falling off with distance from Bramblewood means walking
+   * toward the wood is walking *into* the petals, which is the kind of thing
+   * that makes a place feel like somewhere rather than like a setting.
+   */
+  /**
+   * Swap the procedural residents for authored ones.
+   *
+   * The mix asked for: the *look* of an imported model with the *life* of the
+   * rig it replaces. An imported mesh has no bones, so nothing inside it can
+   * move — but a standing person mostly does not move inside either. What they
+   * do is breathe, shift their weight, and turn to face whoever walks up. All
+   * three are whole-body, which is exactly what a rigid mesh can do.
+   *
+   * Four models across six residents, assigned by role rather than at random:
+   * the postmaster is the postmaster wherever you meet him, and the keeper is
+   * the one in the quilted jacket with the lamp in her hands (docs/38).
+   *
+   * Loaded after the scene is standing, and each one replaces its placeholder
+   * the moment it lands. Nothing waits on this — a resident who is briefly a
+   * simple rig is still a resident.
+   */
+  private async loadVillagerModels(): Promise<void> {
+    const MODELS: Record<string, [string, number]> = {
+      odd: ['villager_odd', 1.6],
+      mara: ['villager_woman', 1.62],
+      // The child model came back chibi — four heads tall beside a player
+      // drawn at seven — and next to her it read as a doll, not a person. The
+      // two youngest residents borrow the adult builds, a touch shorter, until
+      // a child at true proportion is generated.
+      wren: ['villager_woman', 1.5],
+      finn: ['villager_odd', 1.58],
+      sol: ['villager_woman', 1.6],
+      bea: ['villager_bea', 1.5],
+    };
+
+    // Load each distinct model once and clone it. Six separate loads of four
+    // files would fetch, parse and upload the same geometry twice over.
+    const cache = new Map<string, Promise<THREE.Object3D | null>>();
+    const load = (name: string, height: number): Promise<THREE.Object3D | null> => {
+      const key = `${name}:${height}`;
+      let pending = cache.get(key);
+      if (!pending) {
+        pending = loadStylisedModel(`${import.meta.env.BASE_URL}assets/models/${name}.glb`, {
+          height,
+          anchor: 'feet',
+          harmonise: 0.06,
+        }).catch(() => null);
+        cache.set(key, pending);
+      }
+      return pending;
+    };
+
+    await Promise.all(
+      Object.entries(MODELS).map(async ([id, [name, height]]) => {
+        const model = await load(name, height);
+        const body = this.npcObjects.get(id);
+        if (!model || !body) return;
+
+        // Drop the placeholder rig, keep the interaction ring.
+        for (const child of [...body.children]) {
+          if (child.name !== 'interaction-ring') body.remove(child);
+        }
+        this.villagerRigs = this.villagerRigs.filter((entry) => entry.body !== body);
+
+        // The breathing below sets a scale every frame. Set on the model it
+        // replaced the one that fits it to its height, and every resident was
+        // drawn at whatever size its file happened to be: five of them 1.9 m,
+        // a head over the courier, and Bea, whose file is a metre tall, a
+        // child beside her. So the model keeps its fitted scale and breathes
+        // inside a wrapper.
+        const instance = model.clone(true);
+        const breath = new THREE.Group();
+        breath.name = 'resident';
+        breath.add(instance);
+        body.add(breath);
+        if (id === 'bea') {
+          // A flame in the glass of the lamp she holds, where the model has
+          // it: waist-high, a hand's width in front of her. It turns with her.
+          this.beaFlame = createWorldMaterial({ color: '#ffe2a8', emissive: '#ffb04a', emissiveIntensity: 0 });
+          const flame = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), this.beaFlame);
+          flame.name = 'bea-flame';
+          flame.position.set(0, BEA_FLAME_AT.y, BEA_FLAME_AT.z);
+          breath.add(flame);
+        }
+        this.villagerBodies.push({
+          body,
+          object: breath,
+          phase: Math.random() * Math.PI * 2,
+          restYaw: 0,
+        });
+      }),
+    );
+  }
+
+  /**
+   * One shrine approach, in the wood.
+   *
+   * A torii is a *threshold*, not scenery. Scattered one per district they were
+   * five gates standing in five fields, which says nothing — a gate only means
+   * something when there is a clear this-side and that-side, and an avenue of
+   * them says "you are arriving somewhere" before you can see what.
+   *
+   * So there is exactly one on the planet: a line of gates walking a great
+   * circle toward the middle of Bramblewood, each a little smaller than the
+   * last. The taper is the trick — it reads as perspective from any distance
+   * and makes a nine-metre path feel like a long approach.
+   */
+  /**
+   * Put an authored tower under the procedural lamp.
+   *
+   * Everything structural in the old lighthouse is hidden, not deleted, because
+   * the lamp and its point light are children of that group — and the lamp is
+   * the part the illumination system drives and the part the final delivery is
+   * *about*. Replacing the whole thing would give us a prettier landmark that
+   * no longer responds to the game.
+   *
+   * The lamp is then lifted to the new tower's gallery, since a light floating
+   * at the old height would sit halfway down the new shaft.
+   */
+  private async replaceLighthouseTower(
+    group: THREE.Group,
+    position: THREE.Vector3,
+  ): Promise<void> {
+    const TOWER_HEIGHT = 14;
+
+    let model: THREE.Object3D;
+    try {
+      model = await loadStylisedModel(
+        `${import.meta.env.BASE_URL}assets/models/lighthouse.glb`,
+        { height: TOWER_HEIGHT, anchor: 'feet', harmonise: 0.05 },
+      );
+    } catch {
+      // Keep the procedural tower. A landmark that fails to load is a landmark
+      // that stays as it was, never a hole in the skyline.
+      this.addObstacle(group);
+      return;
+    }
+
+    const lamp = this.lighthouse?.lamp;
+    for (const child of [...group.children]) {
+      // Anything that is not the lamp or its light is structure.
+      const keep = child === lamp || (child as THREE.PointLight).isPointLight;
+      if (!keep) child.visible = false;
+    }
+
+    group.add(model);
+    this.addObstacle(group);
+
+    // Lamp to the gallery. Slightly below the very top, where the lantern room
+    // actually is rather than where the finial is.
+    if (lamp) lamp.position.y = TOWER_HEIGHT * 0.86;
+    if (this.lighthouse?.light) this.lighthouse.light.position.y = TOWER_HEIGHT * 0.86;
+
+    this.cameraOccluders.push(model);
+    this.rig?.addOccluders([model]);
+    void position;
+  }
+
+  /**
+   * The shrine precinct: gates in a line, all facing along the path, lanterns
+   * in pairs, the hall at the end. Laid out in `layout.ts`; this only loads
+   * the models into it.
+   */
+  private async buildShrinePrecinct(shrine: ShrinePrecinct): Promise<void> {
+    for (const [i, gate] of shrine.gates.entries()) {
+      await this.addImportedProp('torii', [gate.position], gate.height, 7717 + i, {
+        yaws: [gate.yaw],
+        scaleJitter: 0,
+      });
+    }
+    await this.addImportedProp('ishidoro', shrine.lanterns, 1.4, 8821, { scaleJitter: 0 });
+    await this.addImportedProp(
+      'shrine',
+      [shrine.hall.position],
+      4.4,
+      9931,
+      { yaws: [shrine.hall.yaw], scaleJitter: 0 },
+      'bramblewood',
+    );
+    this.addTrees('momiji', shrine.momiji, 4.8, 10007);
+    this.addTrees('sakura', shrine.sakura, 5.8, 10009);
+  }
+
+  /**
+   * Plant painted trees. Trunks block the camera; crowns do not, because a
+   * camera that bumps off leaves is a camera that twitches all through a wood.
+   */
+  private addTrees(species: TreeSpecies, positions: THREE.Vector3[], height: number, seed: number): void {
+    for (const mesh of plantTrees(species, positions, height, seed, this.renderer.tier)) {
+      this.world.scene.add(mesh);
+      if (!mesh.userData.trunk) continue;
+      this.addObstacle(mesh);
+      this.cameraOccluders.push(mesh);
+      if (this.occludersRegistered) this.rig?.addOccluders([mesh]);
+    }
+  }
+
+  /**
+   * Trees and rocks over the rest of the planet.
+   *
+   * The districts filled their own ground and left everything between them
+   * bare, which on a world you can see a quarter of at once was most of what
+   * you saw. Three tree species instanced across the whole sphere, and rocks
+   * where the trees are not.
+   */
+  private buildWilderness(): void {
+    const { trees, rocks, cover } = this.layout.wilderness;
+    // Cherry and cedar between the districts, with the red maples kept for
+    // the wood and the shrine, where they mean something. Cedars are the
+    // dark verticals that give a Japanese hillside its depth.
+    this.addTrees('sakura', trees[0]!, 5.2, 12001);
+    this.addTrees('pine', trees[1]!, 6.4, 12002);
+    void this.addImportedProp('bamboo', trees[2]!, 4.4, 12003, { scaleJitter: 0.18 });
+    const rockMesh = buildRocks(rocks, 12111);
+    this.world.scene.add(rockMesh);
+    this.addObstacle(rockMesh);
+    this.cameraOccluders.push(rockMesh);
+    for (const mesh of buildGroundCover('landing', cover, 12211)) {
+      this.world.scene.add(mesh);
+    }
+  }
+
+  private updatePetals(dt: number): void {
+    const position = this.controller.smoothedPosition;
+    const wood = this.districts.all.find((d) => d.def.id === 'bramblewood');
+
+    let density = 0;
+    if (wood) {
+      const centre = surfacePoint(wood.def.centre, 0);
+      const distance = walkingDistance(position, centre);
+      // Full inside the wood, gone about two district-radii out.
+      const range = (wood.def.radius * Math.PI * PLANET_RADIUS) / 180;
+      density = THREE.MathUtils.clamp(1 - (distance - range) / (range * 1.6), 0, 1);
+    }
+
+    this.petals.setDensity(density);
+    this.petals.update(dt, position);
+  }
+
   private updateFireflies(dt: number): void {
     const runtime = this.districts.at(this.player.object3D.position);
     this.firefliesColour.set(runtime.def.litColour);
@@ -974,6 +2337,8 @@ export class PlanetScene implements IScene {
       this.renderer.camera,
       runtime.light,
       this.firefliesColour,
+      // They keep in out of the rain.
+      this.environment.night * (1 - this.weather.state.rain),
     );
   }
 
@@ -996,21 +2361,6 @@ export class PlanetScene implements IScene {
     this.callbacks.onDistrictChanged?.(runtime.def.id, runtime.def.displayName);
   }
 
-  private updateSun(): void {
-    const position = this.player.object3D.position;
-    _sunUp.copy(position).normalize();
-
-    _sunTangent.set(0, 1, 0).projectOnPlane(_sunUp);
-    if (_sunTangent.lengthSq() < 1e-6) _sunTangent.set(1, 0, 0).projectOnPlane(_sunUp);
-    _sunTangent.normalize();
-
-    _sunDir.copy(_sunUp).multiplyScalar(0.75).addScaledVector(_sunTangent, 0.66).normalize();
-
-    this.sun.position.copy(position).addScaledVector(_sunDir, 70);
-    this.sun.target.position.copy(position);
-    this.sun.target.updateMatrixWorld();
-  }
-
   private addStars(scene: THREE.Scene): void {
     this.stars = createStarfield();
     scene.add(this.stars);
@@ -1026,5 +2376,35 @@ export class PlanetScene implements IScene {
     for (const object of this.cullables) {
       object.visible = shouldBeVisible(object, viewer, PLANET_RADIUS);
     }
+  }
+
+  /**
+   * Hand every static instanced prop to the horizon culler, then cull from
+   * where the camera actually is. Props load asynchronously, so new ones are
+   * looked for whenever the scene gains a child, and every couple of seconds
+   * in case one arrived inside a group.
+   */
+  private cullInstancesBelowHorizon(dt: number): void {
+    const scene = this.world.scene;
+    this.horizonScanClock += dt;
+    if (scene.children.length !== this.horizonScanChildren || this.horizonScanClock > 2) {
+      this.horizonScanChildren = scene.children.length;
+      this.horizonScanClock = 0;
+      scene.traverse((object) => {
+        const mesh = object as THREE.InstancedMesh;
+        if (mesh.isInstancedMesh && mesh.userData.horizonCull === true) this.horizonInstances.add(mesh);
+      });
+    }
+    const camera = this.renderer.camera;
+    camera.updateMatrixWorld();
+    _viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_viewProjection);
+    this.horizonInstances.update(camera.position, {
+      frustum: _frustum,
+      centre: this.controller.smoothedPosition,
+      // The shadow box reaches 22 m; what stands inside it may be out of
+      // shot and still cast into the picture.
+      keepWithin: 24,
+    });
   }
 }

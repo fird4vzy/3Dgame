@@ -134,6 +134,66 @@
           "type": "audio",
           "url": "assets/audio/sfx/sfx_ui_back.{ext}",
           "bytes": 2421
+        },
+        {
+          "id": "sfx_spell_thread",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_thread.{ext}",
+          "bytes": 12116
+        },
+        {
+          "id": "sfx_spell_feather",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_feather.{ext}",
+          "bytes": 12004
+        },
+        {
+          "id": "sfx_spell_meadow",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_meadow.{ext}",
+          "bytes": 19532
+        },
+        {
+          "id": "sfx_spell_fireflies",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_fireflies.{ext}",
+          "bytes": 17827
+        },
+        {
+          "id": "sfx_spell_lantern",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_lantern.{ext}",
+          "bytes": 20327
+        },
+        {
+          "id": "sfx_footstep_wet",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_footstep_wet.{ext}",
+          "bytes": 2569
+        },
+        {
+          "id": "sfx_drip",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_drip.{ext}",
+          "bytes": 2604
+        },
+        {
+          "id": "sfx_frog",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_frog.{ext}",
+          "bytes": 6069
+        },
+        {
+          "id": "sfx_plop",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_plop.{ext}",
+          "bytes": 2603
+        },
+        {
+          "id": "sfx_thunder",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_thunder.{ext}",
+          "bytes": 39690
         }
       ]
     },
@@ -169,6 +229,12 @@
           "type": "audio",
           "url": "assets/audio/ambience/amb_spire.{ext}",
           "bytes": 160876
+        },
+        {
+          "id": "amb_rain",
+          "type": "audio",
+          "url": "assets/audio/ambience/amb_rain.{ext}",
+          "bytes": 151803
         }
       ]
     }

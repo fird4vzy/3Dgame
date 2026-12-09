@@ -3,18 +3,23 @@ import { FIXED_DT, MAX_FRAME_TIME } from '@config/constants';
 export interface LoopCallbacks {
   /** Runs at exactly 60 Hz. Simulation only — controller, collision, quests. */
   fixedUpdate(dt: number): void;
+  /**
+   * Places everything simulated where it should be *drawn* this frame, between
+   * the last two fixed steps. `alpha` is 0..1. Runs before `update`, so every
+   * per-frame system — animation, lights, the camera — reads the same smooth
+   * transforms that are about to be rendered.
+   */
+  interpolate?(alpha: number): void;
   /** Runs once per frame at display rate. Animation, particles, lerps. */
   update(dt: number): void;
-  /** Smooths render transforms between fixed steps. `alpha` is 0..1. */
-  interpolate?(alpha: number): void;
   /** After transforms have settled. Camera follow, UI world anchors. */
   lateUpdate(dt: number): void;
   /** Draw. */
   render(): void;
   /** Roll edge-triggered input state at the very end of the frame. */
   endFrame?(): void;
-  /** Poll devices at the very start of the frame. */
-  beginFrame?(): void;
+  /** Poll devices at the very start of the frame. `dt` is the real frame time. */
+  beginFrame?(dt: number): void;
 }
 
 /**
@@ -71,19 +76,38 @@ export class GameLoop {
     this.lastTime = now;
     this.trackFrameTime(frameTime);
 
-    this.callbacks.beginFrame?.();
+    this.callbacks.beginFrame?.(frameTime);
 
     this.accumulator += frameTime;
+    let ticked = false;
     while (this.accumulator >= FIXED_DT) {
       this.callbacks.fixedUpdate(FIXED_DT);
       this.accumulator -= FIXED_DT;
+      ticked = true;
     }
 
-    this.callbacks.update(frameTime);
+    // Interpolate first. It used to run after `update`, which meant everything
+    // in `update` saw the raw 60 Hz position on frames where a tick ran and
+    // last frame's smoothed one on frames where none did.
     this.callbacks.interpolate?.(this.accumulator / FIXED_DT);
+    this.callbacks.update(frameTime);
     this.callbacks.lateUpdate(frameTime);
     this.callbacks.render();
-    this.callbacks.endFrame?.();
+
+    // Only retire one-shot input once a fixed tick has actually had the chance
+    // to read it.
+    //
+    // `endFrame` clears "pressed this frame", and gameplay reads those flags in
+    // `fixedUpdate`, which runs at 60 Hz. Above 60 fps most render frames run
+    // *no* tick at all — at 150 fps, two in every three — so a press that
+    // landed and was cleared inside one of those frames was never seen by
+    // anything. A quick tap of interact or jump simply did nothing, and the
+    // faster the machine the more often it happened.
+    //
+    // Below 60 fps every frame runs at least one tick, so this is a no-op
+    // there, which is exactly why it went unnoticed: the whole test suite ran
+    // on software rendering at 5 fps.
+    if (ticked) this.callbacks.endFrame?.();
   };
 
   private trackFrameTime(dt: number): void {

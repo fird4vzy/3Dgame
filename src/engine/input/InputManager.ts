@@ -16,6 +16,8 @@ interface ButtonState {
   releasedThisFrame: boolean;
   /** Seconds since the last press, used for jump buffering. */
   sincePress: number;
+  /** Pressed since the last frame began, and so not yet aged. */
+  fresh: boolean;
 }
 
 const makeButton = (): ButtonState => ({
@@ -23,6 +25,7 @@ const makeButton = (): ButtonState => ({
   pressedThisFrame: false,
   releasedThisFrame: false,
   sincePress: Infinity,
+  fresh: false,
 });
 
 /**
@@ -39,6 +42,13 @@ export class InputManager {
     interact: makeButton(),
     emote: makeButton(),
     pause: makeButton(),
+    camera: makeButton(),
+    journal: makeButton(),
+    spell1: makeButton(),
+    spell2: makeButton(),
+    spell3: makeButton(),
+    spell4: makeButton(),
+    spell5: makeButton(),
   };
 
   private readonly keysDown = new Set<string>();
@@ -60,6 +70,8 @@ export class InputManager {
   private device: DeviceKind = 'keyboard';
   private disposers: Array<() => void> = [];
   private enabled = true;
+  /** On a keyboard: run unless Shift is held, instead of only while it is. */
+  private alwaysRun = false;
 
   constructor(
     private readonly target: HTMLElement,
@@ -86,23 +98,117 @@ export class InputManager {
     on(window, 'pointerup', this.onPointerUp as (e: Event) => void);
     on(window, 'pointercancel', this.onPointerUp as (e: Event) => void);
     on(this.target, 'contextmenu', (e) => e.preventDefault());
+
+    // Zoom. `passive: false` because this must call preventDefault — without
+    // it the browser scrolls the page behind the canvas while the camera also
+    // moves, which feels broken in a way players cannot describe.
+    on(this.target, 'wheel', this.onWheel as (e: Event) => void, { passive: false });
   }
+
+  /**
+   * Accumulated zoom intent since the last read, in notches.
+   *
+   * Accumulated rather than sampled because a wheel fires in bursts that do not
+   * line up with frames: reading "the last event" drops most of a fast flick
+   * and makes the zoom feel like it is ignoring you. Positive pulls the camera
+   * in.
+   */
+  private zoomAccumulator = 0;
+
+  /** Take the accumulated zoom and reset it. Call once per frame. */
+  consumeZoom(): number {
+    const value = this.zoomAccumulator;
+    this.zoomAccumulator = 0;
+    return value;
+  }
+
+  private onWheel = (event: WheelEvent): void => {
+    if (!this.enabled) return;
+    event.preventDefault();
+    this.device = 'keyboard';
+
+    // deltaMode 1 is lines, 2 is pages; normalising keeps a trackpad and a
+    // notched wheel roughly comparable instead of one being twenty times the
+    // other.
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
+    this.zoomAccumulator += (-event.deltaY * scale) / 100;
+  };
 
   dispose(): void {
     for (const off of this.disposers) off();
     this.disposers = [];
   }
 
+  /**
+   * Gameplay input on or off. Off also hands the cursor back, since every
+   * reason to turn input off — a menu, the pause screen, a conversation —
+   * wants a pointer to click with. On takes it again, if the browser allows
+   * (it needs a recent click or key press; failing that, the next click on
+   * the canvas takes it).
+   */
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    if (!enabled) this.releaseAll();
+    if (!enabled) {
+      this.releaseAll();
+      this.unlockPointer();
+    } else {
+      this.lockPointer();
+    }
+  }
+
+  // ── mouse look ───────────────────────────────────────────────────────────
+  //
+  // Moving the mouse turns the camera, with no button held: the pointer is
+  // locked to the canvas while playing, the way a game on the desktop works.
+  // Dragging with a button still turns it wherever the lock is unavailable
+  // (or refused), so nothing depends on the lock.
+
+  /** True while the pointer is locked to the canvas. */
+  get pointerLocked(): boolean {
+    return typeof document !== 'undefined' && document.pointerLockElement === this.target;
+  }
+
+  /** Ask for the pointer lock. Harmless when not allowed; the browser just refuses. */
+  lockPointer(): void {
+    if (!this.enabled || this.device === 'touch' || this.pointerLocked) return;
+    const request = (this.target as HTMLElement & { requestPointerLock?: () => Promise<void> | void })
+      .requestPointerLock;
+    if (typeof request !== 'function') return;
+    try {
+      const pending: unknown = request.call(this.target);
+      // Current browsers return a promise and reject it without a gesture.
+      if (pending instanceof Promise) pending.catch(() => undefined);
+    } catch {
+      // Older ones throw instead.
+    }
+  }
+
+  unlockPointer(): void {
+    if (this.pointerLocked) document.exitPointerLock();
   }
 
   get activeDevice(): DeviceKind {
     return this.device;
   }
 
-  /** Poll pad state and fold every source into the action map. */
+  /**
+   * Run by default on a keyboard, with Shift to slow to a walk.
+   *
+   * A stick already says how fast by how far it is pushed; a keyboard can only
+   * say "W", and holding a second key for the whole of every journey is a
+   * chore. Sticks and touch are unaffected.
+   */
+  setAlwaysRun(alwaysRun: boolean): void {
+    this.alwaysRun = alwaysRun;
+  }
+
+  /** Where the floating touch stick is, for the HUD to draw it. Null when no thumb is down. */
+  get touchStick(): { origin: Vec2; vector: Vec2 } | null {
+    if (this.moveTouchId === null) return null;
+    return { origin: this.moveTouchOrigin, vector: this.touchMove };
+  }
+
+  /** Poll pad state and fold every source into the action map. `dt` is the real frame time. */
   beginFrame(dt: number): void {
     if (!this.enabled) {
       this.moveVector = { x: 0, y: 0 };
@@ -110,8 +216,14 @@ export class InputManager {
       return;
     }
 
+    // A press ages from the frame *after* the one it arrived before. The
+    // simulation reads "pressed within the last 0.14 s" in its fixed steps,
+    // which run after this; aged by a whole slow frame first, a press could be
+    // too old before any step had seen it, and below about seven frames a
+    // second the jump stopped working altogether.
     for (const state of Object.values(this.buttons)) {
-      if (state.sincePress !== Infinity) state.sincePress += dt;
+      if (state.fresh) state.fresh = false;
+      else if (state.sincePress !== Infinity) state.sincePress += dt;
     }
 
     const pad = this.pollGamepad();
@@ -120,10 +232,16 @@ export class InputManager {
     const keyMove = this.readKeyboardMove();
     this.moveVector = pickLargest(pickLargest(keyMove, pad.move), this.touchMove);
 
-    // Look: pointer drag, right stick (scaled by dt), or touch drag.
+    // Look: pointer travel, touch drag, or the right stick. The stick is a
+    // rate, so it is scaled by the real frame time (this was a constant 1/60,
+    // which made the camera turn faster the faster the machine) and expressed
+    // in the pixels of mouse travel that would turn the camera as far. Squared,
+    // so the middle of the stick is fine control and the rim is a full turn.
+    const px = 1 / tuning.camera.mouseSensitivity;
+    const curve = (v: number): number => v * Math.abs(v);
     this.lookDelta = {
-      x: this.pointerDelta.x + pad.look.x * tuning.camera.gamepadSensitivity * dt * 1000 + this.touchLookDelta.x,
-      y: this.pointerDelta.y + pad.look.y * tuning.camera.gamepadSensitivity * dt * 1000 + this.touchLookDelta.y,
+      x: this.pointerDelta.x + this.touchLookDelta.x + curve(pad.look.x) * tuning.camera.gamepadYawSpeed * px * dt,
+      y: this.pointerDelta.y + this.touchLookDelta.y + curve(pad.look.y) * tuning.camera.gamepadPitchSpeed * px * dt,
     };
     this.pointerDelta = { x: 0, y: 0 };
     this.touchLookDelta = { x: 0, y: 0 };
@@ -150,7 +268,10 @@ export class InputManager {
   }
 
   isDown(action: ButtonAction): boolean {
-    return this.buttons[action].down;
+    const down = this.buttons[action].down;
+    // Shift means "the other gait": with always-run on, it walks.
+    if (action === 'run' && this.alwaysRun && this.device === 'keyboard') return !down;
+    return down;
   }
 
   wasPressed(action: ButtonAction): boolean {
@@ -224,13 +345,21 @@ export class InputManager {
 
     const pressed = (i: number) => pad.buttons[i]?.pressed ?? false;
     const anyInput =
-      move.x !== 0 || move.y !== 0 || look.x !== 0 || look.y !== 0 || pressed(0) || pressed(9);
+      move.x !== 0 || move.y !== 0 || look.x !== 0 || look.y !== 0 || pressed(0) || pressed(9) || [5, 12, 13, 14, 15].some(pressed);
     if (anyInput) this.setDevice('gamepad');
 
     this.syncHeld('jump', pressed(0));
     this.syncHeld('interact', pressed(2));
-    this.syncHeld('emote', pressed(12));
+    // The d-pad is the spell bar: left, up, right, down, as the slots are
+    // read; the fifth, the festival's, is on the right bumper.
+    this.syncHeld('spell1', pressed(14));
+    this.syncHeld('spell2', pressed(12));
+    this.syncHeld('spell3', pressed(15));
+    this.syncHeld('spell4', pressed(13));
+    this.syncHeld('spell5', pressed(5));
     this.syncHeld('pause', pressed(9));
+    this.syncHeld('camera', pressed(3));
+    this.syncHeld('journal', pressed(8));
 
     return { move, look };
   }
@@ -248,6 +377,7 @@ export class InputManager {
     state.down = true;
     state.pressedThisFrame = true;
     state.sincePress = 0;
+    state.fresh = true;
   }
 
   private release(action: ButtonAction): void {
@@ -274,8 +404,8 @@ export class InputManager {
     ][]) {
       if (codes.includes(e.code)) {
         this.press(action);
-        // Space and arrows scroll the page otherwise.
-        if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+        // Space and arrows scroll the page otherwise, and Tab leaves the canvas.
+        if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
       }
     }
   };
@@ -308,6 +438,8 @@ export class InputManager {
     }
 
     this.setDevice('keyboard');
+    // A click on the canvas is the gesture the lock needs.
+    if (!this.pointerLocked) this.lockPointer();
     this.pointerDragging = true;
     this.activePointerId = e.pointerId;
   };
@@ -332,6 +464,12 @@ export class InputManager {
       return;
     }
 
+    // Locked: every movement looks, button or not.
+    if (this.pointerLocked) {
+      this.pointerDelta.x += e.movementX;
+      this.pointerDelta.y += e.movementY;
+      return;
+    }
     if (!this.pointerDragging || e.pointerId !== this.activePointerId) return;
     this.pointerDelta.x += e.movementX;
     this.pointerDelta.y += e.movementY;

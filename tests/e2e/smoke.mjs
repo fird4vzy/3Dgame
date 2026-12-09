@@ -39,7 +39,15 @@ async function launchBrowser(chromium, args) {
   }
 }
 
-const URL = process.env.LUMENPOST_URL ?? 'http://localhost:5173/';
+// In English whatever the machine speaks: the game follows the browser's
+// language, and the buttons here are found by their English labels.
+const URL = withLanguage(process.env.LUMENPOST_URL ?? 'http://localhost:5173/');
+
+function withLanguage(address) {
+  const url = new globalThis.URL(address);
+  if (!url.searchParams.has('lang')) url.searchParams.set('lang', 'en');
+  return url.toString();
+}
 
 const failures = [];
 const check = (label, condition, detail) => {
@@ -82,6 +90,18 @@ async function beginRun(page) {
     }
   }
   await page.waitForFunction(() => !window.__lumenpost.scene.isMenuMode, null, { timeout: 20000 });
+
+  // A new run opens on the story's first page; pass it as a player would.
+  // Clicked through the DOM: a real click here is the gesture that takes the
+  // pointer lock, and a locked pointer is not something this driver can use.
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {
+    const go = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Step off the boat');
+    go?.click();
+  });
+  // These suites measure the walk and the run separately, so they hold Shift
+  // to run, the way the game played before running became the default.
+  await page.evaluate(() => window.__lumenpost.settings.set('alwaysRun', false));
   await page.waitForTimeout(700);
 }
 
@@ -122,11 +142,51 @@ check('lands on the surface, not in the void', spawn.grounded, `state=${spawn.st
 check('spawns at plausible altitude', spawn.radius > 50 && spawn.radius < 70, `r=${spawn.radius.toFixed(2)}`);
 check('is idle at rest', spawn.state === 'idle', spawn.state);
 
+// Mouse look: a click on the canvas takes the pointer, and from then on plain
+// movement turns the camera, no button held. Turned there and back again, so
+// the walk below still starts facing the way it always has.
+console.log('\nmouse look');
+const heading = () =>
+  page.evaluate(() => {
+    const v = window.__lumenpost.scene.player.object3D.position.clone();
+    window.__lumenpost.scene.rig.getHeading(v);
+    return v.toArray();
+  });
+const angleBetween = (a, b) => (Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) * 180) / Math.PI;
+await page.mouse.move(640, 360);
+await page.mouse.down();
+await page.mouse.up();
+await page.waitForTimeout(1500);
+const locked = await page.evaluate(() => document.pointerLockElement?.tagName ?? null);
+check('a click on the game takes the pointer', locked === 'CANVAS', String(locked));
+const lookFrom = await heading();
+for (let i = 1; i <= 10; i++) {
+  await page.mouse.move(640 + i * 20, 360);
+  await page.waitForTimeout(30);
+}
+await page.waitForTimeout(1500);
+const turned = angleBetween(lookFrom, await heading());
+check('moving the mouse turns the camera with no button held', turned > 15, `${turned.toFixed(1)}°`);
+for (let i = 9; i >= 0; i--) {
+  await page.mouse.move(640 + i * 20, 360);
+  await page.waitForTimeout(30);
+}
+await page.waitForTimeout(1500);
+await page.evaluate(() => document.exitPointerLock());
+
+// This suite measures how the controller *feels* — speeds, grounding, the
+// jump — and that needs open ground: from the spawn, a straight twelve-second
+// run goes through the village. Houses, trunks and gates stop the player now,
+// which is right in the game and wrong for a speed measurement, so the props'
+// colliders are lifted for the run. They have their own unit tests
+// (collision.test.ts), and the playthrough walks round them.
+await page.evaluate(() => window.__lumenpost.scene.collision.setObstacles(null));
+
 console.log('\nwalking');
 await page.keyboard.down('KeyW');
 await page.waitForTimeout(1500);
 const walk = await read();
-check('reaches walk speed (2.2 m/s)', Math.abs(walk.speed - 2.2) < 0.25, `${walk.speed.toFixed(2)} m/s`);
+check('reaches walk speed (1.8 m/s)', Math.abs(walk.speed - 1.8) < 0.25, `${walk.speed.toFixed(2)} m/s`);
 check('reports walking', walk.state === 'walking', walk.state);
 const walkGrounded = await groundedFraction(90);
 check('stays grounded while walking', walkGrounded > 0.95, `${(walkGrounded * 100).toFixed(0)}%`);
@@ -141,15 +201,22 @@ const runGrounded = await groundedFraction(90);
 check('stays grounded over hills while running', runGrounded > 0.9, `${(runGrounded * 100).toFixed(0)}%`);
 
 console.log('\njumping');
-await page.keyboard.press('Space');
-await page.waitForTimeout(200);
-const mid = await read();
-// Assert she is *airborne*, not which half of the arc she is in. The apex is
-// at 367 ms (6.6 m/s against 18 m/s²), so a 200 ms sample is nominally still
-// rising — but any scheduling delay pushes it past the top and the state flips
-// to `falling`. Pinning the exact state made this fail about one run in three
-// while the behaviour under test was fine.
-check('leaves the ground', !mid.grounded && mid.state !== 'idle', mid.state);
+// Held, not tapped: a tap is a hop now (the rise is cut on release).
+//
+// Counted by the event, with the listener installed and confirmed *before*
+// the key goes down. At the few frames a second this suite runs at, the page
+// is busy drawing for a quarter of a second at a time: a state read a moment
+// later can land on either side of the whole jump, and a listener installed
+// in the same breath as the key press can arrive after the jump has fired.
+await page.evaluate(() => {
+  window.__jumps = 0;
+  window.__lumenpost.bus.on('player:jumped', () => window.__jumps++);
+});
+await page.keyboard.down('Space');
+await page.waitForFunction(() => window.__jumps > 0, null, { timeout: 5000 }).catch(() => undefined);
+const jumps = await page.evaluate(() => window.__jumps);
+await page.keyboard.up('Space');
+check('leaves the ground', jumps === 1, `${jumps} jump(s)`);
 await page.waitForTimeout(1600);
 const landed = await read();
 check('lands again', landed.grounded, landed.state);

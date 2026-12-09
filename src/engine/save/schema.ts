@@ -1,5 +1,5 @@
 /** Bump this whenever the shape of SaveData changes, and add a migration. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 5;
 
 export const SAVE_KEY = 'lumenpost.save';
 
@@ -12,11 +12,41 @@ export interface SettingsData {
   invertY: boolean;
   cameraSensitivity: number;
   reduceMotion: boolean;
-  cameraShake: boolean;
   uiScale: number;
-  subtitles: boolean;
+  /** `auto` (the browser's language, if the game has it), `en` or `ru`. */
   language: string;
+  /** On a keyboard: run by default, Shift to walk. */
+  alwaysRun: boolean;
+  /**
+   * The day turns to night and back. Off, it stays day (and, once every
+   * district is lit, the festival's evening). Older saves get the default
+   * from the merge in `migrateSave`; the shape of a save is otherwise the same.
+   */
+  dayNight: boolean;
+  /** Showers, cloud and mist. Off, it is always fair. */
+  weather: boolean;
 }
+
+/** The courier's journal: what she has found, stamped, photographed and won. */
+export interface JournalData {
+  stamps: string[];
+  souvenirs: string[];
+  postcards: string[];
+  /** Cats petted often enough to count as friends. */
+  catFriends: string[];
+  /** Best time on each timed course, seconds. */
+  courseBest: Record<string, number>;
+  introSeen: boolean;
+}
+
+export const emptyJournal = (): JournalData => ({
+  stamps: [],
+  souvenirs: [],
+  postcards: [],
+  catFriends: [],
+  courseBest: {},
+  introSeen: false,
+});
 
 export interface ProgressData {
   completedContracts: string[];
@@ -24,6 +54,12 @@ export interface ProgressData {
   enabledStems: string[];
   collectedShards: string[];
   currentContract: string | null;
+  journal: JournalData;
+  /**
+   * The hour of the day she left the world at, 0–24, or null for a world
+   * that has not been out in yet (it opens in the morning).
+   */
+  hour: number | null;
 }
 
 export interface StatsData {
@@ -51,10 +87,11 @@ export const DEFAULT_SETTINGS: SettingsData = {
   invertY: false,
   cameraSensitivity: 1,
   reduceMotion: false,
-  cameraShake: true,
   uiScale: 1,
-  subtitles: true,
-  language: 'en',
+  language: 'auto',
+  alwaysRun: true,
+  dayNight: true,
+  weather: true,
 };
 
 export function createDefaultSave(): SaveData {
@@ -66,6 +103,8 @@ export function createDefaultSave(): SaveData {
       enabledStems: [],
       collectedShards: [],
       currentContract: null,
+      journal: emptyJournal(),
+      hour: null,
     },
     settings: { ...DEFAULT_SETTINGS },
     stats: {

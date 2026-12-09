@@ -24,6 +24,8 @@ export interface EventMap {
   'engine:contextLost': void;
   'engine:contextRestored': void;
   'viewport:resized': { width: number; height: number; dpr: number; portrait: boolean };
+  /** A cat was petted. `friend` is true from the second time onward. */
+  'cat:petted': { index: number; friend: boolean };
   'quality:changed': { tier: 'low' | 'medium' | 'high'; reason: 'auto' | 'user' };
 
   // ── assets & scenes ─────────────────────────────────────────────────────
@@ -87,6 +89,49 @@ export interface EventMap {
   /** `position` is where it was picked up, so the scene can burst motes there. */
   'shard:collected': { id: string; total: number; of: number; position: Vec3Like };
   'music:stemEnabled': { stem: string };
+
+  // ── journal & activities ────────────────────────────────────────────────
+  /** Something went into the journal. `kind` is stamp, souvenir, postcard, cat, course, delivery or intro. */
+  'journal:changed': { kind: string; id: string; points: number; total: number; rank: string };
+  'journal:rankUp': { title: string; reward: string | null; note: string | null };
+  /** A find, with the words to show for it. */
+  'journal:found': { kind: string; title: string; note: string; seal?: string };
+  'course:started': { id: string; name: string; gates: number };
+  'course:gate': { index: number; gates: number; seconds: number };
+  'course:finished': { id: string; seconds: number; medal: string | null; best: boolean };
+  'course:abandoned': { id: string };
+  'course:tick': { seconds: number; gate: number; gates: number };
+  'photo:modeChanged': { active: boolean };
+  /** What the viewfinder has in it right now, if it is something the journal wants. */
+  'photo:framed': { id: string | null; title: string | null; taken: boolean };
+  'photo:taken': { id: string | null; title: string | null; fresh: boolean };
+  /** The last delivery is made: the festival begins. */
+  'festival:started': void;
+  /** A firework went off there. */
+  'festival:burst': Vec3Like;
+  /** A drop off a roof's edge, after rain (docs/36). */
+  'weather:drip': Vec3Like;
+  /** Thunder reaches her: how far the strike was, 0 near to 1 far (docs/41). */
+  'weather:thunder': { distance: number };
+  /** A frog sang there (docs/40). */
+  'wildlife:croak': Vec3Like;
+  /** Something small went into the water there: a frog's dive, a koi's tail. */
+  'wildlife:plop': Vec3Like;
+  /** A postcard's picture, as a small data URL. */
+  'photo:developed': { id: string; image: string };
+  'ui:requestJournal': void;
+  'ui:requestPhotoMode': void;
+
+  // ── spells ──────────────────────────────────────────────────────────────
+  // Ids are plain strings here: core/ sits below data/ and game/.
+  'spell:learned': { id: string; name: string; note: string; seal: string };
+  'spell:cast': { id: string };
+  /** A lasting spell has worn off, or was ended. */
+  'spell:ended': { id: string };
+  /** A cast that did not go off, and why: unknown, busy, heavy, nowhere. */
+  'spell:fizzled': { id: string; reason: string };
+  /** A slot of the spell bar was tapped. */
+  'ui:requestCast': { id: string };
 
   // ── interaction & dialogue ──────────────────────────────────────────────
   'interaction:focusChanged': { id: string | null; prompt: string | null };

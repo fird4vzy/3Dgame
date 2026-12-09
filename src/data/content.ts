@@ -210,7 +210,8 @@ export const CONTRACTS: ContractDef[] = [
   {
     id: 'c05_spire',
     title: 'The last lumen',
-    hint: 'Bea is at the top of the old lighthouse.',
+    // She waits at the tower's door for it (docs/38).
+    hint: 'Bea is waiting at the door of the old lighthouse.',
     giver: 'odd',
     recipient: 'bea',
     district: 'spire',
@@ -222,7 +223,7 @@ export const CONTRACTS: ContractDef[] = [
     ],
     onDeliver: [
       { speaker: 'Bea', text: 'I kept the wick trimmed for eleven years waiting for you.' },
-      { speaker: 'Bea', text: 'Look down. Look at what you did on the way here.' },
+      { speaker: 'Bea', text: 'Look back. Look at what you did on the way here.' },
     ],
   },
 ];
