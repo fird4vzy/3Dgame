@@ -114,9 +114,10 @@ data is authored in.
   and crowd at the bank in front of her if she stands still
   ([`docs/41`](docs/41-residents-at-their-size-storms-and-koi-that-come.md)),
   frogs on the banks that hop away from her feet (into the water, if that is
-  the way) and sing at night and in the rain, and butterflies over every
-  district by day that lift off as she passes and come to the meadows she
-  sows
+  the way) and sing at night and in the rain, butterflies over every
+  district by day that lift off as she passes and settle on the flowers of
+  the meadows she sows, and gulls wheeling and crying over Tidebreak
+  ([`docs/42`](docs/42-gulls-butterflies-on-flowers-and-the-first-line.md))
 - **The festival**: the last delivery runs the day on to the golden hour, and
   every evening after that there are fireworks over the mountain and the
   residents let sky lanterns go
@@ -124,7 +125,7 @@ data is authored in.
   round: a thread of light to whoever is waiting, a feather-light jump onto
   the roofs, a meadow that opens round her feet and stays, fireflies that
   find what is lost, and sky lanterns for the festival
-- 363 unit tests, two browser suites including a scripted playthrough
+- 365 unit tests, two browser suites including a scripted playthrough
 
 Payload today: 0.3 MB gzipped JS, 7.6 MB of models, 16.5 MB for the VRM plus
 0.5 MB of captured clips, 2.2 MB of audio. Grass, trees, leaf textures, sky

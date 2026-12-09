@@ -317,6 +317,22 @@ export class Meadow {
     return sown.length;
   }
 
+  /**
+   * The heads of open flowers within `radius` of a point, a centimetre above
+   * the petals: where a butterfly can sit (docs/42). A flower still opening
+   * or already closing is not one to land on.
+   */
+  flowerTops(near: THREE.Vector3, radius: number, max = 24): THREE.Vector3[] {
+    const tops: THREE.Vector3[] = [];
+    for (const bloom of this.blooms) {
+      if (!bloom || bloom.opensAt + 0.6 > this.clock || bloom.wiltsAt <= this.clock) continue;
+      if (bloom.position.distanceTo(near) > radius) continue;
+      tops.push(new THREE.Vector3(0, HEIGHT * bloom.scale + 0.012, 0).applyQuaternion(bloom.quaternion).add(bloom.position));
+      if (tops.length >= max) break;
+    }
+    return tops;
+  }
+
   update(dt: number): void {
     this.clock += dt;
     this.uniforms.uMeadowTime.value = this.clock;

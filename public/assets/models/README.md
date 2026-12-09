@@ -68,4 +68,5 @@ The `koi`, `frog` and `butterfly` are small props, so text-to-3D was enough:
 about 1,300 triangles each (540 for the butterfly) and a 512 map (docs/40).
 They are drawn by `game/world/Wildlife.ts`, not `addImportedProp`: they move.
 The butterfly arrives standing on its tail, wings in the picture plane, and
-is laid flat at load.
+is laid flat at load. The `gull` (986 triangles, docs/42) came the same way
+and needed no turning.

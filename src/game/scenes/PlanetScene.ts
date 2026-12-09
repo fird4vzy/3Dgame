@@ -1269,6 +1269,8 @@ export class PlanetScene implements IScene {
     // Koi in the shallows, frogs on their banks, butterflies over the
     // districts' open ground (docs/40). Like the cats, never waited for.
     this.wildlife = new Wildlife(planWildlife(this.layout), this.bus);
+    // Butterflies settle on the flowers of the meadows she sows (docs/42).
+    this.wildlife.setFlowers((near, radius) => this.spellEffects?.meadow.flowerTops(near, radius) ?? []);
     this.world.scene.add(this.wildlife.group);
     void this.wildlife.load(import.meta.env.BASE_URL);
     // A meadow sown in sunshine draws butterflies to it.

@@ -19,7 +19,7 @@ Everything lives in `src/data/content.ts` (`DISTRICTS`, NPCs, `ContractDef`s wit
 
 ## Creatures
 
-Koi ponds are `PONDS` in `src/data/wildlife.ts` (lat/lon, koi, frogs): a pond must be water 0.4–2.5 m deep with two metres of it all round and a bank within five, which is rare here, so pick one from a scan (docs/40) and let `tests/unit/wildlife.test.ts` confirm it. Frogs find their own bank spots near the koi; butterflies get two gardens per district, kept off houses. Behaviour (how shy each kind is, when frogs sing, when butterflies are out) is in `game/world/Wildlife.ts`.
+Koi ponds are `PONDS` in `src/data/wildlife.ts` (lat/lon, koi, frogs): a pond must be water 0.4–2.5 m deep with two metres of it all round and a bank within five, which is rare here, so pick one from a scan (docs/40) and let `tests/unit/wildlife.test.ts` confirm it. Frogs find their own bank spots near the koi; butterflies get two gardens per district, kept off houses, and sit on Meadow Wake's flowers when there are any; the gulls (`GULLS`) wheel round Tidebreak's sea gate and rise over it. Behaviour (how shy each kind is, when frogs sing, when butterflies are out) is in `game/world/Wildlife.ts`.
 
 ## Every line in Russian too
 

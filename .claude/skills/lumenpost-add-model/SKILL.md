@@ -34,7 +34,7 @@ node tools/shoot-model.mjs <name> <heightM> <scratch>/<name>.png
 
 Read the PNG. Reject: wrong architecture, geometry growing out of legs/walls, over budget.
 
-If `shoot-model` times out waiting for `__previewModel`, the preview page's inline script is failing (500 on `model-preview.html?html-proxy`): on this machine a dev server started from Git Bash has that problem, one started from PowerShell does not — point the tool at it with `LUMENPOST_PORT`.
+If `shoot-model` times out waiting for `__previewModel`, or its picture is Vite's "No matching HTML proxy module" overlay, the preview page's inline script is failing (500 on `model-preview.html?html-proxy`): the dev server was started from a lower-case `c:\` path. Start one from `C:\Users\...` (PowerShell `Start-Process npx.cmd vite --port 5174 -WorkingDirectory "C:\Users\pc\projects\3Dgame"`) and point the tool at it with `LUMENPOST_PORT`.
 
 A frame that goes black near a new model, only with post-processing on, is a NaN: generated meshes carry zero-length normals, and bloom spreads one NaN pixel over the screen. `styliseModel` mends them on load (`repairNormals`, docs/37).
 

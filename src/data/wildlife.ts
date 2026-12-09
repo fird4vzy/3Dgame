@@ -31,6 +31,14 @@ export const PONDS: PondDef[] = [
   { id: 'pond_south', at: { lat: 6.5, lon: 15.98 }, koi: 4, frogs: 2 },
 ];
 
+/**
+ * Gulls wheeling over the sea off Tidebreak, round the gate in the water
+ * (docs/42). Centred just beyond it, so the circle crosses the shore and they
+ * pass over whoever is standing there: further out, from the beach they were
+ * specks.
+ */
+export const GULLS = { count: 4, beyondGate: 3 } as const;
+
 /** Places in each district where butterflies keep, and how many at each. */
 export const BUTTERFLY_GARDENS_PER_DISTRICT = 2;
 export const BUTTERFLIES_PER_GARDEN = 3;

@@ -385,6 +385,34 @@ function thunder() {
   return normalise(out, 0.75);
 }
 
+/**
+ * Gulls over the sea (docs/42): three falling cries, each a quick rise to its
+ * peak and a long slide down, "kee-ow", nasal and a little hoarse, each
+ * lower and softer than the last.
+ */
+function gull() {
+  const out = sfxBuffer(1.1);
+  const cry = (start, duration, peak, gain) => {
+    const from = Math.floor(start * SAMPLE_RATE);
+    const to = Math.min(out.length, Math.floor((start + duration) * SAMPLE_RATE));
+    let phase = 0;
+    for (let i = from; i < to; i++) {
+      const t = (i - from) / SAMPLE_RATE;
+      const k = t / duration;
+      const pitch = k < 0.18 ? peak * (0.75 + 0.25 * (k / 0.18)) : peak * (1 - 0.42 * ((k - 0.18) / 0.82));
+      const env = Math.min(1, k / 0.06) * Math.pow(1 - k, 0.8);
+      phase += (2 * Math.PI * pitch) / SAMPLE_RATE;
+      const tone = Math.sin(phase) * 0.55 + Math.sin(phase * 2) * 0.35 + Math.sin(phase * 3) * 0.22 + Math.sin(phase * 4) * 0.1;
+      const hoarse = 1 + (Math.random() * 2 - 1) * 0.35;
+      out[i] += tone * hoarse * env * gain;
+    }
+  };
+  cry(0, 0.34, 1750, 0.5);
+  cry(0.4, 0.3, 1650, 0.42);
+  cry(0.76, 0.28, 1550, 0.32);
+  return normalise(out, 0.45);
+}
+
 /** Something small going into water (docs/40): a frog's dive, a koi's tail. */
 function plop() {
   const out = sfxBuffer(0.3);
@@ -763,6 +791,7 @@ const SFX = {
   sfx_frog: frog,
   sfx_plop: plop,
   sfx_thunder: thunder,
+  sfx_gull: gull,
   sfx_jump: jump,
   sfx_land_soft: () => land(false),
   sfx_land_hard: () => land(true),
