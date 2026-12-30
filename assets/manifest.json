@@ -1,0 +1,254 @@
+{
+  "version": 1,
+  "bundles": [
+    {
+      "id": "audio_music",
+      "assets": [
+        {
+          "id": "mus_stem_base",
+          "type": "audio",
+          "url": "assets/audio/music/mus_stem_base.{ext}",
+          "bytes": 207538
+        },
+        {
+          "id": "mus_stem_bass",
+          "type": "audio",
+          "url": "assets/audio/music/mus_stem_bass.{ext}",
+          "bytes": 170921
+        },
+        {
+          "id": "mus_stem_guitar",
+          "type": "audio",
+          "url": "assets/audio/music/mus_stem_guitar.{ext}",
+          "bytes": 281900
+        },
+        {
+          "id": "mus_stem_arp",
+          "type": "audio",
+          "url": "assets/audio/music/mus_stem_arp.{ext}",
+          "bytes": 221967
+        },
+        {
+          "id": "mus_stem_strings",
+          "type": "audio",
+          "url": "assets/audio/music/mus_stem_strings.{ext}",
+          "bytes": 208049
+        },
+        {
+          "id": "mus_stem_choir",
+          "type": "audio",
+          "url": "assets/audio/music/mus_stem_choir.{ext}",
+          "bytes": 231779
+        }
+      ]
+    },
+    {
+      "id": "audio_sfx",
+      "assets": [
+        {
+          "id": "sfx_footstep_grass",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_footstep_grass.{ext}",
+          "bytes": 2653
+        },
+        {
+          "id": "sfx_footstep_sand",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_footstep_sand.{ext}",
+          "bytes": 2674
+        },
+        {
+          "id": "sfx_footstep_stone",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_footstep_stone.{ext}",
+          "bytes": 2673
+        },
+        {
+          "id": "sfx_footstep_wood",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_footstep_wood.{ext}",
+          "bytes": 2680
+        },
+        {
+          "id": "sfx_footstep_metal",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_footstep_metal.{ext}",
+          "bytes": 2677
+        },
+        {
+          "id": "sfx_jump",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_jump.{ext}",
+          "bytes": 3863
+        },
+        {
+          "id": "sfx_land_soft",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_land_soft.{ext}",
+          "bytes": 2803
+        },
+        {
+          "id": "sfx_land_hard",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_land_hard.{ext}",
+          "bytes": 4411
+        },
+        {
+          "id": "sfx_parcel_pickup",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_parcel_pickup.{ext}",
+          "bytes": 8308
+        },
+        {
+          "id": "sfx_parcel_handoff",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_parcel_handoff.{ext}",
+          "bytes": 11346
+        },
+        {
+          "id": "sfx_shard_collect",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_shard_collect.{ext}",
+          "bytes": 6860
+        },
+        {
+          "id": "sfx_district_ignite",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_district_ignite.{ext}",
+          "bytes": 33258
+        },
+        {
+          "id": "sfx_ui_click",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_ui_click.{ext}",
+          "bytes": 1898
+        },
+        {
+          "id": "sfx_ui_hover",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_ui_hover.{ext}",
+          "bytes": 1546
+        },
+        {
+          "id": "sfx_ui_back",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_ui_back.{ext}",
+          "bytes": 2421
+        },
+        {
+          "id": "sfx_spell_thread",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_thread.{ext}",
+          "bytes": 12116
+        },
+        {
+          "id": "sfx_spell_feather",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_feather.{ext}",
+          "bytes": 12004
+        },
+        {
+          "id": "sfx_spell_meadow",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_meadow.{ext}",
+          "bytes": 19532
+        },
+        {
+          "id": "sfx_spell_fireflies",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_fireflies.{ext}",
+          "bytes": 17827
+        },
+        {
+          "id": "sfx_spell_lantern",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_spell_lantern.{ext}",
+          "bytes": 20327
+        },
+        {
+          "id": "sfx_footstep_wet",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_footstep_wet.{ext}",
+          "bytes": 2569
+        },
+        {
+          "id": "sfx_drip",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_drip.{ext}",
+          "bytes": 2604
+        },
+        {
+          "id": "sfx_frog",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_frog.{ext}",
+          "bytes": 6069
+        },
+        {
+          "id": "sfx_plop",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_plop.{ext}",
+          "bytes": 2603
+        },
+        {
+          "id": "sfx_thunder",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_thunder.{ext}",
+          "bytes": 39690
+        },
+        {
+          "id": "sfx_gull",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_gull.{ext}",
+          "bytes": 13338
+        },
+        {
+          "id": "sfx_letter",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_letter.{ext}",
+          "bytes": 28621
+        }
+      ]
+    },
+    {
+      "id": "audio_ambience",
+      "assets": [
+        {
+          "id": "amb_landing",
+          "type": "audio",
+          "url": "assets/audio/ambience/amb_landing.{ext}",
+          "bytes": 150906
+        },
+        {
+          "id": "amb_bramblewood",
+          "type": "audio",
+          "url": "assets/audio/ambience/amb_bramblewood.{ext}",
+          "bytes": 150336
+        },
+        {
+          "id": "amb_coil",
+          "type": "audio",
+          "url": "assets/audio/ambience/amb_coil.{ext}",
+          "bytes": 156872
+        },
+        {
+          "id": "amb_tidebreak",
+          "type": "audio",
+          "url": "assets/audio/ambience/amb_tidebreak.{ext}",
+          "bytes": 148383
+        },
+        {
+          "id": "amb_spire",
+          "type": "audio",
+          "url": "assets/audio/ambience/amb_spire.{ext}",
+          "bytes": 160876
+        },
+        {
+          "id": "amb_rain",
+          "type": "audio",
+          "url": "assets/audio/ambience/amb_rain.{ext}",
+          "bytes": 151803
+        }
+      ]
+    }
+  ]
+}
