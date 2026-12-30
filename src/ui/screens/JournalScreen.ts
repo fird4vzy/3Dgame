@@ -118,7 +118,7 @@ export class JournalScreen implements UIScreen {
     this.body.setAttribute('role', 'tabpanel');
 
     const foot = el('div', 'lp-journal-foot');
-    const hint = el('span', 'lp-hint', t('journal.closeHint'));
+    const hint = el('span', 'lp-hint lp-hint--keys', t('journal.closeHint'));
     hint.style.margin = '0';
     const close = el('button', 'lp-btn lp-btn--primary', t('journal.close'));
     (close as HTMLButtonElement).type = 'button';

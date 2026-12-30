@@ -6,8 +6,8 @@ import type { Letter, LetterAnswer } from '../../data/letter';
  * Whoever shares the game can write the last letter themselves. It travels in
  * the part of the address after the `#`, which a browser keeps to itself: it
  * is never sent to the server the game is on, is in no log there, and is
- * nowhere in the game's code. The game takes it out of the address bar as it
- * starts and keeps it on the device.
+ * nowhere in the game's code. The game keeps it on the device, and takes it out
+ * of the address bar once it has been read.
  *
  * Written small. A letter in Russian is two bytes a character in UTF-8, and
  * base64 makes that nearly three; so the characters a letter is made of get a

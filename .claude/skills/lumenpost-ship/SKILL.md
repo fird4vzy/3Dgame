@@ -40,3 +40,5 @@ Look at `git log -5` and match it:
 - Don't commit `.env`, `vite.log`, `.vscode/`, or shots from the scratchpad. `playthrough.png` is committed intentionally.
 
 Commit only when the user asked to; push only when asked. Work happens on the `claude/...` branch, not `main`.
+
+**Pushing `main` publishes the game** at <https://fird4vzy.github.io/3Dgame/> (the `publish` job in `ci.yml`, after `verify`; docs/45). Say so when asking to push. Afterwards open the live address, not localhost: the page's `index-*.js` changes when the new build is up, a few minutes after the push.

@@ -134,6 +134,28 @@ describe('mouse look', () => {
     return { input, calls, restore };
   }
 
+  it('leaves the pointer alone on a phone, which is a phone before it is touched', () => {
+    const { input, calls, restore } = fakePage();
+    const page = globalThis as { window?: unknown };
+    const previous = page.window;
+    page.window = {
+      addEventListener: () => undefined,
+      matchMedia: (query: string) => ({ matches: query === '(pointer: coarse)' }),
+    };
+    (input as unknown as { target: { addEventListener: () => void } }).target.addEventListener = () => undefined;
+    try {
+      input.attach();
+      expect(input.activeDevice).toBe('touch');
+      input.setEnabled(false);
+      input.setEnabled(true);
+      // A lock taken by the tap on "Start" swallowed every tap after it.
+      expect(calls).toEqual([]);
+    } finally {
+      page.window = previous;
+      restore();
+    }
+  });
+
   it('takes the pointer when play starts and gives it back for menus', () => {
     const { input, calls, restore } = fakePage();
     try {

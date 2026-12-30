@@ -68,23 +68,9 @@ export class Minimap {
     this.canvas.style.cssText = `width:${SIZE}px;height:${SIZE}px;display:block`;
 
     this.element = document.createElement('div');
+    this.element.className = 'lp-dial';
     this.element.setAttribute('aria-hidden', 'true');
-    this.element.style.cssText = [
-      'position:absolute',
-      // Bottom-right, not top-right: toasts stack down the top-right corner
-      // and would sit straight on top of the dial.
-      'bottom:calc(16px + env(safe-area-inset-bottom))',
-      'right:calc(16px + env(safe-area-inset-right))',
-      `width:${SIZE}px`,
-      `height:${SIZE}px`,
-      'border-radius:50%',
-      'overflow:hidden',
-      'background:rgba(247,240,223,.9)',
-      'border:3px solid #221c2b',
-      'box-shadow:4px 4px 0 #221c2b',
-      'pointer-events:none',
-      'transition:opacity 300ms ease',
-    ].join(';');
+    this.element.style.cssText = `width:${SIZE}px;height:${SIZE}px`;
     this.element.appendChild(this.canvas);
     parent.appendChild(this.element);
 

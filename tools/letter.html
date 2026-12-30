@@ -64,6 +64,7 @@
 
       <label for="game">Адрес игры</label>
       <input id="game" type="url" />
+      <output id="game-note"></output>
       <div class="row">
         <button class="main" type="button" id="copy">Скопировать ссылку</button>
         <button type="button" id="play">Посмотреть финал с этим письмом</button>
@@ -82,12 +83,15 @@
       import { LETTER } from '/src/data/letter.ts';
       import { LetterScreen } from '/src/ui/screens/LetterScreen.ts';
       import { decodeLetter, encodeLetter, letterUrl, telegramName, tidyLetter } from '/src/game/letter/letterLink.ts';
+      import { homepage } from '/package.json';
 
       setLocale('ru');
       localiseContent('ru');
       const DRAFT = 'lumenpost.letter.draft';
       const ANSWERS = 3;
       const $ = (id) => document.getElementById(id);
+      // A link to this computer opens nowhere else.
+      const isHere = (address) => /^https?:\/\/(localhost|127\.|192\.168\.|10\.|\[::1\])/i.test(address.trim());
 
       for (let i = 0; i < ANSWERS; i++) {
         const row = document.createElement('div');
@@ -138,7 +142,8 @@
       const refresh = () => {
         const letter = read();
         const ready = letter.lines.length > 0;
-        const link = ready ? letterUrl($('game').value || location.origin + '/', letter) : '';
+        const link = ready ? letterUrl($('game').value.trim() || homepage, letter) : '';
+        $('game-note').textContent = isHere($('game').value) ? 'Это адрес вашего компьютера: на другом устройстве такая ссылка не откроется.' : '';
         $('link').value = link;
         $('size').textContent = ready ? `${link.length} знаков` : 'письмо пока пустое';
         $('copy').disabled = $('play').disabled = !ready;
@@ -156,7 +161,7 @@
 
       const kept = JSON.parse(localStorage.getItem(DRAFT) ?? '{}');
       fill((kept.code && decodeLetter(kept.code)) || LETTER);
-      $('game').value = kept.game || location.origin + '/';
+      $('game').value = kept.game && !isHere(kept.game) ? kept.game : homepage;
       $('form').addEventListener('input', refresh);
       $('form').addEventListener('submit', (event) => event.preventDefault());
       $('show-envelope').addEventListener('click', () => { open = false; preview(); });

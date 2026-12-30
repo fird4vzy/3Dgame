@@ -199,7 +199,8 @@ async function bootstrap(): Promise<void> {
   scene.setLetterWaiting(!save.get().progress.letter.read);
 
   const hud = new Hud(ui.hud, bus);
-  const touch = new TouchControls(ui.hud, input, bus);
+  hud.setDevice(input.activeDevice);
+  const touch = new TouchControls(hud, input, bus);
   const dialogueOverlay = new DialogueOverlay(ui.hud, bus);
   hud.setJournal(scene.journal.points, scene.journal.total, scene.journal.rank.title);
 
@@ -282,7 +283,7 @@ async function bootstrap(): Promise<void> {
     update: (dt) => {
       scene.update(dt);
       dialogueOverlay.update(dt);
-      hud.setObjective(objectiveFor(scene));
+      hud.setObjective(objectiveFor(scene, input.activeDevice === 'touch'));
       hud.setMinimapData(scene.minimapMarkers, scene.illuminationFraction);
       hud.setSpells(scene.spells.slots);
       hud.setTime(scene.dayReading);
@@ -349,7 +350,7 @@ async function bootstrap(): Promise<void> {
 }
 
 /** What the HUD should say the player is doing right now. */
-function objectiveFor(scene: PlanetScene): Objective | null {
+function objectiveFor(scene: PlanetScene, touch: boolean): Objective | null {
   if (scene.isMenuMode) return null;
   const target = scene.objectiveTarget;
   if (!target) {
@@ -367,7 +368,7 @@ function objectiveFor(scene: PlanetScene): Objective | null {
   const first = scene.quests.completedCount === 0;
   return {
     title: t(first ? 'objective.first.title' : 'objective.next.title'),
-    hint: t(first ? 'objective.first.hint' : 'objective.next.hint'),
+    hint: t(!first ? 'objective.next.hint' : touch ? 'objective.first.hintTouch' : 'objective.first.hint'),
     position: target.position,
   };
 }
@@ -463,7 +464,7 @@ function wireMenuFlow(game: Game): void {
             ui.popAll();
             hud.setVisible(true);
             scene.setPaused(false);
-          }),
+          }, game.input.activeDevice === 'touch'),
         );
       }
     });
@@ -931,6 +932,7 @@ function openLetter(game: Game): void {
           draft.progress.letter.read = true;
         });
         save.flush();
+        letters.opened();
         scene.setLetterWaiting(false);
         bus.emit('letter:opened');
       },

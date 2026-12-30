@@ -63,7 +63,10 @@ export class Hud {
   private markers: readonly MinimapMarker[] = [];
   private litFraction = 0;
 
-  private readonly root: HTMLElement;
+  /** Everything drawn here. The phone's controls live in it too, and come and go with it. */
+  readonly root: HTMLElement;
+  /** The bubble that says what she can do here; on a phone it is also the button for it. */
+  readonly prompt: HTMLElement;
   private readonly objective: HTMLElement;
   private readonly objectiveTitle: HTMLElement;
   private readonly objectiveHint: HTMLElement;
@@ -74,7 +77,6 @@ export class Hud {
   private readonly rankTitle: HTMLElement;
   private readonly rankCount: HTMLElement;
   private readonly rankBar: HTMLElement;
-  private readonly prompt: HTMLElement;
   private readonly promptKey: HTMLElement;
   private readonly promptText: HTMLElement;
   private readonly parcel: HTMLElement;
@@ -322,21 +324,24 @@ export class Hud {
       this.flash.dataset.fire = 'true';
     });
 
-    this.bus.on('input:deviceChanged', ({ device }) => {
-      this.device = device;
-      this.promptKey.textContent = glyph(GLYPHS[device].interact);
-      this.renderControls();
-      this.renderViewHelp();
-      this.renderSpellKeys();
-    });
+    this.bus.on('input:deviceChanged', ({ device }) => this.setDevice(device));
   }
 
-  /** The spell bar: which are known, cooling, holding. Called every frame. */
+  /** Say what to press on this device. */
+  setDevice(device: DeviceKind): void {
+    this.device = device;
+    this.promptKey.textContent = glyph(GLYPHS[device].interact);
+    this.renderControls();
+    this.renderViewHelp();
+    this.renderSpellKeys();
+  }
+
   /** The hour and the sun, for the clock over the minimap. */
   setTime(reading: DayReading): void {
     this.dayDial.update(reading);
   }
 
+  /** The spell bar: which are known, cooling, holding. Called every frame. */
   setSpells(slots: readonly SpellSlot[]): void {
     const anyKnown = slots.some((slot) => slot.known);
     this.spellBar.dataset.hidden = String(!anyKnown || this.photo);

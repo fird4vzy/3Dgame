@@ -41,3 +41,43 @@ jobs:
             echo "::error::Boot bundle exceeds the 6 MB gzipped budget."
             exit 1
           fi
+
+  # What has passed on main goes on the web: https://fird4vzy.github.io/3Dgame/
+  # See docs/45-on-the-web-and-in-one-hand.md.
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the gh-pages branch
+      pages: write # asking for a build of it
+    concurrency:
+      group: pages
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+
+      # The site is a folder on the domain, not the whole of it.
+      - run: npm run build -- --base="/${{ github.event.repository.name }}/"
+
+      - name: Put it on the gh-pages branch
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Without this, Jekyll goes over the site and drops what starts with an underscore.
+          touch .nojekyll
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -qm "site: the game as of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+          # A push made with this token does not set off a Pages build. This asks for one.
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds"

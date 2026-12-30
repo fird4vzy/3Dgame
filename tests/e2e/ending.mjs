@@ -2,12 +2,13 @@
  * The ending, end to end.
  *
  * The last letter is the one thing in the game nobody may miss, so it is
- * walked in a real browser three ways at once: as the last delivery leads to
- * it; with a letter somebody sent in the link; and in a game that was finished
- * and closed before the letter was read (docs/44).
+ * walked in a real browser four ways at once: as the last delivery leads to
+ * it; with a letter somebody sent in the link; on a phone held upright, by
+ * thumb alone; and in a game that was finished and closed before the letter was
+ * read (docs/44, docs/45).
  *
- * The first two start on `?finale`, the last delivery a step from made, which
- * only a development server has.
+ * All but the last start on `?finale`, the last delivery a step from made,
+ * which only a development server has.
  */
 import { chromium } from 'playwright';
 
@@ -29,14 +30,14 @@ const failures = [];
 const lines = new Map();
 
 /** One walk through: its own page, and its results printed together at the end. */
-async function walk(name, run) {
+async function walk(name, run, device = {}) {
   const said = [];
   lines.set(name, said);
   const check = (label, ok, detail) => {
     said.push(`  ${ok ? '✓' : '✗'} ${label}${!ok && detail !== undefined ? ` — ${detail}` : ''}`);
     if (!ok) failures.push(`${name}: ${label}`);
   };
-  const context = await browser.newContext({ viewport: { width: 1100, height: 700 } });
+  const context = await browser.newContext({ viewport: { width: 1100, height: 700 }, ...device });
   const page = await context.newPage();
   // The tool pages have no icon, and the browser asks for one.
   await page.route('**/favicon.ico', (route) => route.fulfill({ status: 204 }));
@@ -97,6 +98,17 @@ async function toTheLetter(page, check) {
   await top(page, 'letter');
 }
 
+const PHONE = { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true };
+
+/** The same, with a thumb, on the picture and not on the bubble. */
+async function tapThrough(page) {
+  await page.waitForFunction(() => window.__lumenpost.scene.dialogue.isActive, null, { timeout: 20000 });
+  while (await page.evaluate(() => window.__lumenpost.scene.dialogue.isActive)) {
+    await page.touchscreen.tap(195, 260);
+    await page.waitForTimeout(180);
+  }
+}
+
 const browser = await launchBrowser();
 
 await Promise.all([
@@ -144,11 +156,14 @@ await Promise.all([
       });
     });
     await begin(page, `?finale&lang=en#letter=${code}`);
-    check('it is gone from the address bar', !(await page.evaluate(() => window.location.href)).includes('letter'));
+    const inAddress = () => page.evaluate(() => window.location.hash.length > 0);
+    // Half way through, a messenger's own browser is left for a real one.
+    check('it stays in the address while it has not been read', await inAddress());
     await deliverTheLast(page);
     await toTheLetter(page, check);
     check('her name is on the envelope', (await page.textContent('.lp-envelope-to')) === 'Odd');
     await page.click('.lp-envelope');
+    check('and is gone from it once it has', !(await inAddress()));
     const body = await page.textContent('.lp-letter-body');
     check('it says what was written, as words and nothing else', body.includes('<img src=x') && body.includes('花火'));
     check('nothing in it ran', await page.evaluate(() => window.__broke === undefined));
@@ -164,6 +179,47 @@ await Promise.all([
     await page.waitForFunction(() => window.__lumenpost.state.current === 'playing');
     check('and back to the festival', (await letter(page)).answer === 'Coming');
   }),
+
+  walk(
+    'on a phone, by thumb alone',
+    async (page, check) => {
+      await page.goto(new globalThis.URL('?finale&lang=en&quality=low', BASE).toString(), { waitUntil: 'load' });
+      await page.waitForFunction(() => window.__lumenpost?.scene?.playerCharacter, null, { timeout: 90000 });
+      const start = page.locator('.lp-btn--primary').last();
+      await start.waitFor();
+      check('the menu has the screen to itself', (await page.locator('.lp-touch-btn:visible').count()) === 0);
+      await start.tap();
+      await page.waitForFunction(() => window.__lumenpost.scene.interaction.current?.id === 'npc_bea', null, { timeout: 20000 });
+      const words = await page.evaluate(() => document.querySelector('.lp-hud').innerText);
+      check('nothing on it names a key', !/\b(E|Tab|Esc|Shift|WASD)\b/.test(words), words.replace(/\s+/g, ' '));
+      const lost = await page.evaluate(() =>
+        [...document.querySelectorAll('.lp-touch-btn, .lp-spell, .lp-rank, .lp-prompt')]
+          .filter((e) => {
+            const r = e.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return !e.contains(hit) || r.x < 0 || r.right > window.innerWidth || r.bottom > window.innerHeight;
+          })
+          .map((e) => e.getAttribute('aria-label') ?? e.textContent),
+      );
+      check('every button can be reached, and none lies on another', lost.length === 0, lost.join(', '));
+
+      await page.tap('.lp-prompt');
+      await tapThrough(page);
+      await page.waitForFunction(() => window.__lumenpost.scene.flyover, null, { timeout: 45000 });
+      await page.touchscreen.tap(195, 260);
+      await top(page, 'route-report');
+      await page.locator('.lp-screen[data-screen="route-report"] .lp-btn--primary').tap();
+      await tapThrough(page);
+      await top(page, 'letter');
+      await page.tap('.lp-envelope');
+      await page.waitForSelector('.lp-letter-sheet');
+      check('the letter is open', (await letter(page)).read === true);
+      await page.locator('.lp-letter-actions .lp-btn--primary').tap();
+      await page.waitForFunction(() => window.__lumenpost.state.current === 'playing');
+      check('and answered', (await letter(page)).answer === 'I am staying', JSON.stringify(await letter(page)));
+    },
+    PHONE,
+  ),
 
   walk('a game closed before the letter', async (page, check) => {
     // As version 5 saved it, before there was a letter to read.

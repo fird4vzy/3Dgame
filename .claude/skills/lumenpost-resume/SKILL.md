@@ -54,8 +54,9 @@ Report pass/fail counts. Don't start new work on a red tree without saying so.
 - `docs/32` is the log before it: five spells (`data/spells.ts`, `systems/SpellSystem`, `world/spells/*`), learned from the delivery count, so the save did not change, each with a synthesised sound. Its "Still open" list (a cast clip, the thread seen from straight behind, meadows not saved) is spell work still to do.
 - `docs/30` is the log before those: cel shading + ink (`engine/render/WorldMaterial`, `InkEffect`), Fuji painted in the sky (`world/Skydome`, `world/Fuji`), the sky frame carried by parallel transport (`world/skyFrame`), the camera rig that smooths only its pivot (`game/camera/FollowRig`), and the journal — stamps, keepsakes, postcards, the timed round (`data/activities.ts`, `systems/JournalSystem`, `world/Activities`). Its "Still open" list is the next work, and `docs/31-asset-wishlist.md` is what still has to be drawn or recorded. Mouse look is pointer lock in `engine/input/InputManager`, following `setEnabled`.
 - Roadmap Phase 5 (accessibility, photo mode, juice pass) and Phase 6 (optimisation, device matrix) not started as such.
-- `docs/43` (lamps by the hour, the beam, the lantern strings) and `docs/44` (the look back, the last letter, `?finale`, `/tools/letter.html`) are the latest logs. The letter a person writes lives only in the link: never put its text, a name or a date into the repo, which is public.
-- Branch `claude/browser-game-design-tm60li` was merged to `main` on 2026-12-09 (`d543f3c`); see `git log main..` for what came after.
+- `docs/45` is the latest log: the game is published at <https://fird4vzy.github.io/3Dgame/> by CI from `main` (`gh-pages` branch), the phone held upright got a layout of its own (`TouchControls` lives in the HUD now), and the letter stays in the address until it is read.
+- `docs/43` (lamps by the hour, the beam, the lantern strings) and `docs/44` (the look back, the last letter, `?finale`, `/tools/letter.html`) are the logs before it. The letter a person writes lives only in the link: never put its text, a name or a date into the repo, which is public.
+- Branch `claude/browser-game-design-tm60li` is merged to `main` from time to time, last on 2026-12-30; see `git log main..` for what came after.
 
 ## 5. Report
 

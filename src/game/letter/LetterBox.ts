@@ -15,19 +15,22 @@ export interface AddressBar {
  * The letter in the bag: the one that came in the link, kept on the device
  * from then on, or the one the game comes with.
  *
- * Read once, as the game starts. The link is taken out of the address bar
- * then: she is meant to find the letter at the end, not above the game.
+ * Looked for once, as the game starts. It stays in the address until it has
+ * been read: a link opened inside a messenger is often opened again in a real
+ * browser half way, and the address is all that goes along.
  */
 export class LetterBox {
   readonly letter: Letter;
   /** A letter this device had not seen before came with the page. */
   readonly arrived: boolean;
 
-  constructor(address: AddressBar, storage: StorageLike) {
+  constructor(
+    private readonly address: AddressBar,
+    storage: StorageLike,
+  ) {
     const kept = read(storage);
     const code = codeInHash(address.hash);
     const sent = code === null ? null : decodeLetter(code);
-    if (code !== null) address.clear();
 
     if (sent && code !== null) {
       this.letter = sent;
@@ -41,6 +44,11 @@ export class LetterBox {
     }
     this.letter = (kept !== null && decodeLetter(kept)) || LETTER;
     this.arrived = false;
+  }
+
+  /** The seal is broken: the address has done its work. */
+  opened(): void {
+    if (codeInHash(this.address.hash) !== null) this.address.clear();
   }
 
   /** Whether somebody wrote this one. */

@@ -44,7 +44,8 @@ Sizes: measure, do not eyeball. A resident fitted to 1.6 m once drew at 1.9 m be
 | Movement still works | `npm run test:e2e` |
 | Whole game still completes | `npm run test:play` → writes `playthrough.png` (set `LUMENPOST_SHOT=<path>` to write elsewhere) |
 | What stands where; does a path, a pole or a cord run through something? | `node tools/map-districts.mjs <out.png> [landing,spire,…] [metres]` — a map from above, from the layout alone, in two seconds (docs/38, docs/43) |
-| The ending | `http://localhost:5173/?finale` opens one step from the last delivery on a throw-away save; `npm run test:ending` walks it three ways (docs/44) |
+| The ending | `http://localhost:5173/?finale` opens one step from the last delivery on a throw-away save; `npm run test:ending` walks it four ways (docs/44) |
+| On a phone | Playwright with `{ ...devices['Pixel 7'], locale: 'ru-RU' }` and `?quality=low`, taps with `page.tap` / `page.touchscreen.tap`. Look upright and sideways, and at 360 × 560 (a small phone with the browser's bars). Russian words are the long ones (docs/45) |
 
 ## Gotchas
 

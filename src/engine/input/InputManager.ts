@@ -103,6 +103,11 @@ export class InputManager {
     // it the browser scrolls the page behind the canvas while the camera also
     // moves, which feels broken in a way players cannot describe.
     on(this.target, 'wheel', this.onWheel as (e: Event) => void, { passive: false });
+
+    // A phone is a phone before it has been touched. Until this, the first
+    // thing it was told was to press E, and the tap on "Start" took a pointer
+    // lock, which swallowed every tap after it wherever a lock is granted.
+    if (window.matchMedia?.('(pointer: coarse)').matches) this.setDevice('touch');
   }
 
   /**

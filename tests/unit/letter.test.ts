@@ -104,12 +104,15 @@ describe('the letter in the bag', () => {
     expect(box.arrived).toBe(false);
   });
 
-  it('is taken out of the address, and kept for the next time without it', () => {
+  it('stays in the address until it is read, and is kept for the next time without it', () => {
     const storage = memoryStorage();
     const address = bar(`#letter=${encodeLetter(WRITTEN)}`);
     const first = new LetterBox(address, storage);
     expect(first.letter).toEqual(WRITTEN);
     expect(first.arrived).toBe(true);
+    // Opened again half way, in another browser, it has to be there still.
+    expect(address.cleared).toBe(0);
+    first.opened();
     expect(address.cleared).toBe(1);
 
     const later = new LetterBox(bar(''), storage);
@@ -119,12 +122,11 @@ describe('the letter in the bag', () => {
     expect(new LetterBox(bar(`#letter=${encodeLetter(WRITTEN)}`), storage).arrived).toBe(false);
   });
 
-  it('is not replaced by a broken link, which still leaves the address', () => {
+  it('is not replaced by a broken link', () => {
     const storage = memoryStorage();
     new LetterBox(bar(`#letter=${encodeLetter(WRITTEN)}`), storage);
     const address = bar(`#letter=${encodeLetter({ ...WRITTEN, from: 'Другой' }).slice(0, -5)}`);
     expect(new LetterBox(address, storage).letter).toEqual(WRITTEN);
-    expect(address.cleared).toBe(1);
   });
 
   it('is still to come in a game finished before there was one', () => {

@@ -5,6 +5,8 @@
 A cozy 3D browser game: you are a courier on the dimming planet of Fennwick,
 and every parcel you deliver relights a piece of the world.
 
+**Play it: <https://fird4vzy.github.io/3Dgame/>**, on a computer or a phone.
+
 **Status: playable start to finish — five deliveries, a festival, and a
 journal of things to find — drawn as an anime background is painted: cel
 shading, an ink line, paper, and Fuji over the valley
@@ -16,7 +18,7 @@ npm run dev          # http://localhost:5173
 npm run test         # unit tests (Vitest)
 npm run test:e2e     # movement smoke test (needs `npm run dev` running)
 npm run test:play    # full delivery playthrough in a browser
-npm run test:ending  # the ending, three ways at once, in a browser
+npm run test:ending  # the ending, four ways at once, in a browser, one of them by thumb
 npm run test:all     # typecheck + lint + unit + build
 ```
 
@@ -26,7 +28,9 @@ up, **1–5** for her spells (the d-pad and the right bumper on a gamepad), **C*
 camera, **Tab** for the journal, mouse to look (the
 game takes the pointer when you start or click it; **Esc** pauses and gives it
 back). Gamepad works, and so does touch: a stick appears under the left thumb,
-the right thumb looks, and Jump, Talk, Photo, Journal and Pause have buttons.
+the right thumb looks, and Jump, Talk, Photo, Journal and Pause have buttons,
+whichever way the phone is held
+([`docs/45`](docs/45-on-the-web-and-in-one-hand.md)).
 Add `?debug` to the address in a dev build for the overlay with frame rate,
 locomotion state and your position in the (lat, lon, alt) coordinates level
 data is authored in.
@@ -134,13 +138,17 @@ data is authored in.
   round: a thread of light to whoever is waiting, a feather-light jump onto
   the roofs, a meadow that opens round her feet and stays, fireflies that
   find what is lost, and sky lanterns for the festival
-- 394 unit tests, three browser suites including a scripted playthrough and
+- 395 unit tests, three browser suites including a scripted playthrough and
   the ending
 
 Payload today: 0.3 MB gzipped JS, 7.6 MB of models, 16.5 MB for the VRM plus
 0.5 MB of captured clips, 2.2 MB of audio. Grass, trees, leaf textures, sky
 and water are all generated at load. The 2.9 MB Meshy heroine is only
-fetched if the VRM fails to load.
+fetched if the VRM fails to load. GitHub compresses the models, so a first
+visit to the published game is 17.4 MB.
+
+Whatever passes on `main` is built and published by CI
+([`docs/45`](docs/45-on-the-web-and-in-one-hand.md)).
 
 Not yet built: composed music.
 Phase 5 in [`docs/13-roadmap.md`](docs/13-roadmap.md).
