@@ -168,5 +168,20 @@
   "report.blank.one": "{n} page of your journal is still blank. The festival will wait.",
   "report.blank.other": "{n} pages of your journal are still blank. The festival will wait.",
   "report.full": "Your journal is full. There is nothing on this planet you have not seen.",
-  "journal.postcard.found": "A postcard for the journal."
+  "journal.postcard.found": "A postcard for the journal.",
+  "objective.letter.title": "One letter left",
+  "objective.letter.hint": "Bea, at the lighthouse door, knows whose it is.",
+  "report.letter": "Bea is calling you over. There is still one letter in the bag.",
+  "report.toBea": "Go to Bea",
+  "letter.label": "A letter for you",
+  "letter.open": "Break the seal",
+  "letter.fold": "Fold the letter away",
+  "letter.kept": "It will be in your journal, under Deliveries.",
+  "letter.sent": "Telegram has opened with your answer already written. All that is left is to press Send.",
+  "letter.again": "It did not open? Try once more",
+  "letter.back": "Back to the festival",
+  "journal.letter.title": "A letter for you",
+  "journal.letter.from": "From: {from}",
+  "journal.letter.waiting": "Bea, at the lighthouse door, knows whose it is.",
+  "journal.letter.reread": "Read it again"
 }

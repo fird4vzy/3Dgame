@@ -1,5 +1,5 @@
 /** Bump this whenever the shape of SaveData changes, and add a migration. */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export const SAVE_KEY = 'lumenpost.save';
 
@@ -48,6 +48,13 @@ export const emptyJournal = (): JournalData => ({
   introSeen: false,
 });
 
+/** The last letter in the bag (docs/44). */
+export interface LetterData {
+  read: boolean;
+  /** What she answered, as it said on the button, or null. */
+  answer: string | null;
+}
+
 export interface ProgressData {
   completedContracts: string[];
   litDistricts: string[];
@@ -60,6 +67,7 @@ export interface ProgressData {
    * that has not been out in yet (it opens in the morning).
    */
   hour: number | null;
+  letter: LetterData;
 }
 
 export interface StatsData {
@@ -105,6 +113,7 @@ export function createDefaultSave(): SaveData {
       currentContract: null,
       journal: emptyJournal(),
       hour: null,
+      letter: { read: false, answer: null },
     },
     settings: { ...DEFAULT_SETTINGS },
     stats: {

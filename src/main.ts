@@ -7,7 +7,7 @@ import { InputManager } from '@engine/input/InputManager';
 import { AudioManager } from '@engine/audio/AudioManager';
 import { AssetManager } from '@engine/assets/AssetManager';
 import { SoundBoard } from '@game/audio/SoundBoard';
-import { SaveManager } from '@engine/save/SaveManager';
+import { SaveManager, memoryStorage, safeLocalStorage } from '@engine/save/SaveManager';
 import { SettingsManager } from '@engine/settings/SettingsManager';
 import { UIManager } from '@ui/UIManager';
 import { PauseScreen } from '@ui/screens/PauseScreen';
@@ -17,11 +17,14 @@ import { TouchControls } from '@ui/hud/TouchControls';
 import { DialogueOverlay } from '@ui/screens/DialogueOverlay';
 import { RouteReportScreen } from '@ui/screens/RouteReportScreen';
 import { JournalScreen, type JournalView } from '@ui/screens/JournalScreen';
+import { LetterScreen } from '@ui/screens/LetterScreen';
+import { LetterBox, pageAddress } from '@game/letter/LetterBox';
 import { IntroScreen } from '@ui/screens/IntroScreen';
 import { GameStateManager } from '@game/state/GameStateManager';
 import { DebugOverlay } from '@game/debug/DebugOverlay';
 import { DISTRICTS, CONTRACTS, npcById } from './data/content';
 import { COURSES, POSTCARDS, SOUVENIRS, STAMPS } from './data/activities';
+import { LETTER_SCENE } from './data/letter';
 import { MainMenuScreen } from '@ui/screens/MainMenuScreen';
 import { SettingsScreen } from '@ui/screens/SettingsScreen';
 import { t, tp, setLocale, resolveLocale } from '@engine/i18n/Localization';
@@ -86,6 +89,8 @@ interface Game {
   hud: Hud;
   audio: AudioManager;
   input: InputManager;
+  /** The last letter in the bag (docs/44). */
+  letters: LetterBox;
   album: Record<string, string>;
   runClock: { startedAt: number };
 }
@@ -113,7 +118,19 @@ async function bootstrap(): Promise<void> {
   const state = new GameStateManager(bus);
   state.send('engineReady');
 
-  const save = new SaveManager(bus);
+  // `?finale`, in development, opens on the last delivery, on a save of its
+  // own: looking at the ending must not cost anybody their run.
+  const rehearsal = import.meta.env.DEV && new URLSearchParams(window.location.search).has('finale');
+  const storage = rehearsal ? memoryStorage() : safeLocalStorage();
+  const save = new SaveManager(bus, storage);
+  if (rehearsal) {
+    save.update(({ progress }) => {
+      progress.completedContracts = CONTRACTS.slice(0, -1).map((contract) => contract.id);
+      progress.litDistricts = CONTRACTS.slice(0, -1).map((contract) => contract.district);
+      progress.journal.introSeen = true;
+      progress.hour = 16;
+    });
+  }
   const settings = new SettingsManager(save, bus);
   container.registerValue(Tokens.save, save);
   container.registerValue(Tokens.settings, settings);
@@ -126,6 +143,15 @@ async function bootstrap(): Promise<void> {
   setLocale(locale);
   localiseContent(locale);
   document.documentElement.lang = locale;
+
+  // The last letter, from the link if one came in it. A new one is unread
+  // even in a game that was finished before it was written.
+  const letters = new LetterBox(pageAddress(), storage);
+  if (letters.arrived && save.get().progress.letter.read) {
+    save.update((draft) => {
+      draft.progress.letter = { read: false, answer: null };
+    });
+  }
 
   // `?quality=low|medium|high` in the address wins, then a saved choice, then
   // the guess from the hardware.
@@ -170,6 +196,7 @@ async function bootstrap(): Promise<void> {
 
   await attachCharacter(scene);
   scene.restoreProgress(save.get().progress);
+  scene.setLetterWaiting(!save.get().progress.letter.read);
 
   const hud = new Hud(ui.hud, bus);
   const touch = new TouchControls(ui.hud, input, bus);
@@ -205,6 +232,7 @@ async function bootstrap(): Promise<void> {
     hud,
     audio,
     input,
+    letters,
     album: loadAlbum(),
     runClock: { startedAt: performance.now() },
   };
@@ -221,6 +249,14 @@ async function bootstrap(): Promise<void> {
   wireMenuFlow(game);
   wirePauseFlow(game);
   showMainMenu(game);
+  if (rehearsal) {
+    const begin = bus.on('state:changed', ({ to }) => {
+      if (to !== 'playing') return;
+      begin();
+      // After the scene has put the camera behind her, not before.
+      window.setTimeout(() => scene.rehearseFinale(), 0);
+    });
+  }
 
   void loadAudio(assets, soundBoard, save);
 
@@ -325,6 +361,9 @@ function objectiveFor(scene: PlanetScene): Objective | null {
   if (target.kind === 'deliver') {
     return { title: target.title, hint: target.hint, position: target.position };
   }
+  if (target.kind === 'letter') {
+    return { title: t('objective.letter.title'), hint: t('objective.letter.hint'), position: target.position };
+  }
   const first = scene.quests.completedCount === 0;
   return {
     title: t(first ? 'objective.first.title' : 'objective.next.title'),
@@ -391,6 +430,7 @@ function showMainMenu(game: Game): void {
 function resetEverything(game: Game): void {
   game.save.reset();
   game.scene.resetRun();
+  game.scene.setLetterWaiting(true);
   game.album = {};
   storeAlbum(game.album);
   game.hud.setJournal(game.scene.journal.points, game.scene.journal.total, game.scene.journal.rank.title);
@@ -511,9 +551,9 @@ async function attachCharacter(scene: PlanetScene): Promise<void> {
   }
 }
 
-/** The journal as the screen draws it. */
-function journalView(game: Game): JournalView {
-  const { scene, album } = game;
+/** The journal as the screen draws it. `reread` takes the last letter out of it. */
+function journalView(game: Game, reread: () => void): JournalView {
+  const { scene, album, letters, save } = game;
   const journal = scene.journal;
   const next = journal.nextRank;
 
@@ -546,7 +586,18 @@ function journalView(game: Game): JournalView {
       detail: t('journal.story.lockedDetail'),
       state: 'later' as const,
     };
-  });
+  }) as JournalView['story'];
+
+  // Not a word of it until every parcel is delivered.
+  if (scene.quests.allComplete) {
+    const read = save.get().progress.letter.read;
+    story.push({
+      title: t('journal.letter.title'),
+      detail: read ? t('journal.letter.from', { from: letters.letter.from }) : t('journal.letter.waiting'),
+      state: read ? 'done' : 'now',
+      ...(read ? { action: { label: t('journal.letter.reread'), run: reread } } : { tag: t('journal.story.next') }),
+    });
+  }
 
   return {
     rank: journal.rank.title,
@@ -661,12 +712,27 @@ function wirePauseFlow(game: Game): void {
       ui.setHudVisible(false);
       audio.duck(0.5);
     }
-    ui.push(
-      new JournalScreen(journalView(game), () => {
+    const journal: JournalScreen = new JournalScreen(
+      journalView(game, () => {
+        journal.setCovered(true);
+        ui.push(
+          new LetterScreen(game.letters.letter, {
+            again: true,
+            answered: game.save.get().progress.letter.answer,
+            onAnswer: (answer) => keepAnswer(game, answer.label),
+            onClose: () => {
+              ui.pop();
+              journal.setCovered(false);
+            },
+          }),
+        );
+      }),
+      () => {
         ui.pop();
         if (!fromPause) resume();
-      }),
+      },
     );
+    ui.push(journal);
   });
 
   // Escape is owned entirely by UIManager: with no screen open it emits
@@ -686,7 +752,7 @@ bootstrap().catch((error) => fail(t('error.boot'), error));
  * which is what keeps the UI swappable (docs/10-ui-flow.md §10.3).
  */
 function wireGameplay(game: Game): void {
-  const { bus, ui, scene, save, hud, state, settings } = game;
+  const { bus, ui, scene, save, settings } = game;
 
   // A new language is a fresh page: every screen, prompt and line is read
   // again in it. The hour goes into the save first, as on quitting to the
@@ -760,39 +826,136 @@ function wireGameplay(game: Game): void {
     });
     bus.emit('festival:started');
 
-    // Let the last district catch, the day run on to the golden hour and the
-    // first fireworks go up before the card comes down over them.
-    const delivered = performance.now();
-    const whenEvening = (show: () => void): void => {
-      if (scene.clock.isHurrying) {
-        window.setTimeout(() => whenEvening(show), 250);
-        return;
-      }
-      window.setTimeout(show, Math.max(4200 - (performance.now() - delivered), 2600));
-    };
-    whenEvening(() => {
-      if (scene.isMenuMode || state.current !== 'playing') return;
-      state.send('finalDelivery');
-      // The world goes on — the fireworks are the point — but she stands still.
-      scene.setPhotoMode(false);
-      scene.setPlayerLocked(true);
-      hud.setVisible(false);
+    void endOfTheDay(game, () => {
       ui.push(
-        new RouteReportScreen(bus, {
-          seconds,
-          ratings,
-          shards: scene.shards.collected,
-          shardTotal: scene.shards.total,
-          districtsLit,
-          districtTotal: DISTRICTS.length,
-          bestSeconds: best,
-          rank: scene.journal.rank.title,
-          journal: scene.journal.points,
-          journalTotal: scene.journal.total,
-        }),
+        new RouteReportScreen(
+          bus,
+          {
+            seconds,
+            ratings,
+            shards: scene.shards.collected,
+            shardTotal: scene.shards.total,
+            districtsLit,
+            districtTotal: DISTRICTS.length,
+            bestSeconds: best,
+            rank: scene.journal.rank.title,
+            journal: scene.journal.points,
+            journalTotal: scene.journal.total,
+          },
+          save.get().progress.letter.read ? null : () => void bringLetter(game),
+        ),
       );
     });
   });
+
+  // She went back to Bea for it herself: after closing the game on the card,
+  // or in a run that was finished before there was a letter.
+  bus.on('letter:asked', () => void bringLetter(game));
+}
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The last district has caught. Let it, let the day run on to the golden hour
+ * and the first fireworks go up; then the look back over the planet; then the
+ * card, over the festival, with her standing in front of Bea.
+ *
+ * It waits for her rather than giving up: if she is in a menu or in the middle
+ * of talking to somebody when the evening comes, it is there when she is done.
+ */
+async function endOfTheDay(game: Game, card: () => void): Promise<void> {
+  const { scene, state, ui, hud, settings } = game;
+  const free = (): boolean =>
+    state.current === 'playing' && !scene.clock.isHurrying && !scene.dialogue.isActive && !scene.isPhotoMode;
+
+  await pause(2600);
+  for (let settled = 0; settled < 1600; settled += 200) {
+    // Quit to the menu: the letter is still in the bag, and Bea is still there.
+    if (scene.isMenuMode) return;
+    if (!free()) settled = 0;
+    await pause(200);
+  }
+  if (!state.send('cinematicStart')) return;
+
+  scene.setPlayerLocked(true);
+  hud.setVisible(false);
+  if (settings.prefersReducedMotion) {
+    await ui.transitions.wrap(() => scene.standBefore('bea'));
+  } else {
+    let over: Promise<void> = Promise.resolve();
+    await ui.transitions.wrap(() => {
+      over = scene.flyOver();
+    });
+    // Any key or a tap brings her down.
+    const enough = (): void => scene.endFlyover();
+    window.addEventListener('keydown', enough);
+    window.addEventListener('pointerdown', enough);
+    await over;
+    window.removeEventListener('keydown', enough);
+    window.removeEventListener('pointerdown', enough);
+    await ui.transitions.wrap(() => scene.standBefore('bea'));
+  }
+  state.send('cinematicEnd');
+
+  state.send('finalDelivery');
+  // The world goes on — the fireworks are the point — but she stands still.
+  scene.setPlayerLocked(true);
+  card();
+}
+
+/** Bea has word of one more letter; then it is in her hands. */
+async function bringLetter(game: Game): Promise<void> {
+  const { scene } = game;
+  if (scene.dialogue.isActive) return;
+  scene.setPlayerLocked(true);
+  await scene.dialogue.start('letter', LETTER_SCENE);
+  if (scene.isMenuMode) return;
+  openLetter(game);
+}
+
+function openLetter(game: Game): void {
+  const { bus, ui, scene, state, hud, save, letters } = game;
+  if (!state.send('finalDelivery')) {
+    scene.setPlayerLocked(false);
+    return;
+  }
+  scene.setPlayerLocked(true);
+  hud.setVisible(false);
+  ui.push(
+    new LetterScreen(letters.letter, {
+      answered: save.get().progress.letter.answer,
+      onOpen: () => {
+        // Read from the moment it is open: closing the page here must not
+        // lose it, and it is in the journal from now on.
+        save.update((draft) => {
+          draft.progress.letter.read = true;
+        });
+        save.flush();
+        scene.setLetterWaiting(false);
+        bus.emit('letter:opened');
+      },
+      onAnswer: (answer) => keepAnswer(game, answer.label),
+      onClose: (answered) => {
+        bus.emit('ui:requestResume');
+        if (!answered) return;
+        scene.celebrateLetter(letters.letter.fireworks);
+        // The sky is the whole of the picture while it answers. Pausing, or
+        // anything else that comes back to the game, brings the rest back too.
+        hud.setVisible(false);
+        window.setTimeout(() => {
+          if (state.current === 'playing' && !scene.isMenuMode) hud.setVisible(true);
+        }, 7500);
+      },
+    }),
+  );
+}
+
+function keepAnswer(game: Game, answer: string): void {
+  game.save.update((draft) => {
+    draft.progress.letter.answer = answer;
+  });
+  // Pressing it may have opened another app over this one.
+  game.save.flush();
 }
 
 function chosenQuality(saved: 'auto' | QualityTier): QualityTier | undefined {

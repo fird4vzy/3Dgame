@@ -26,6 +26,7 @@ uniform vec3 gain;
 uniform float contrast;
 uniform float saturation;
 uniform float night;
+uniform float lamps;
 ${NIGHT_PAINT_GLSL}
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
@@ -40,7 +41,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(luma), c, saturation);
 
-  if (night > 0.001) c = lumenPaintNight(c, night);
+  if (night + lamps > 0.001) c = lumenPaintNight(c, night, lamps);
 
   outputColor = vec4(max(c, 0.0), inputColor.a);
 }
@@ -70,6 +71,7 @@ export class GradeEffect extends Effect {
         ['contrast', new THREE.Uniform(options.contrast ?? 1.06)],
         ['saturation', new THREE.Uniform(options.saturation ?? 1.06)],
         ['night', new THREE.Uniform(0)],
+        ['lamps', new THREE.Uniform(0)],
       ]),
     });
     this.baseContrast = options.contrast ?? 1.06;
@@ -86,8 +88,9 @@ export class GradeEffect extends Effect {
     this.uniforms.get('contrast')!.value = this.baseContrast * (1 - 0.06 * amount);
   }
 
-  /** 0 by day, 1 at night: how far the picture is painted as night. */
-  setNight(amount: number): void {
+  /** 0 by day, 1 at night: how far the picture is painted as night, and how much lamps are what lights it. */
+  setNight(amount: number, lamps: number): void {
     this.uniforms.get('night')!.value = amount;
+    this.uniforms.get('lamps')!.value = lamps;
   }
 }

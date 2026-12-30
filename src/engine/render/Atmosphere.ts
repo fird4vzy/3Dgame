@@ -50,6 +50,8 @@ export const atmosphereUniforms = {
    * grade pass, which otherwise does it for the whole frame (nightPaint).
    */
   atmoNight: { value: 0 },
+  /** How much lamplight lights the ground, 0..1, on that same tier. */
+  atmoLamps: { value: 0 },
 };
 
 const FOG_PARS_VERTEX = /* glsl */ `
@@ -77,6 +79,7 @@ const FOG_PARS_FRAGMENT = /* glsl */ `
   uniform vec4 atmoParams;
   uniform float atmoSeaRadius;
   uniform float atmoNight;
+  uniform float atmoLamps;
   ${NIGHT_PAINT_GLSL}
 #endif
 `;
@@ -109,8 +112,8 @@ const FOG_FRAGMENT = /* glsl */ `
 
   // Night painted in, where no grade pass will (atmoNight is 0 otherwise).
   // The colour is display-encoded here; squaring is near enough to linear.
-  if ( atmoNight > 0.0 ) {
-    gl_FragColor.rgb = sqrt( max( lumenPaintNight( gl_FragColor.rgb * gl_FragColor.rgb, atmoNight ), 0.0 ) );
+  if ( atmoNight + atmoLamps > 0.0 ) {
+    gl_FragColor.rgb = sqrt( max( lumenPaintNight( gl_FragColor.rgb * gl_FragColor.rgb, atmoNight, atmoLamps ), 0.0 ) );
   }
 #endif
 `;

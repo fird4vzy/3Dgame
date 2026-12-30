@@ -28,6 +28,11 @@ const RATING_COLOUR: Record<Rating, string> = {
  * There is no lose counterpart — the game has no fail state. The ending is
  * not the end either: the fireworks go on behind this card, and whatever is
  * still blank in the journal is still out there.
+ *
+ * And the first time it is not the end of the story. It looks like one, which
+ * is the idea; but there is a letter left in the bag (docs/44), so the card
+ * says so and its one button goes to it. A player who takes this for the last
+ * page must not be able to close the game without knowing there is another.
  */
 export class RouteReportScreen implements UIScreen {
   readonly id = 'route-report';
@@ -35,6 +40,8 @@ export class RouteReportScreen implements UIScreen {
   constructor(
     private readonly bus: EventBus,
     private readonly report: RouteReport,
+    /** Where the button goes when something is still to come. */
+    private readonly onLetter: (() => void) | null = null,
   ) {}
 
   render(): HTMLElement {
@@ -96,7 +103,8 @@ export class RouteReportScreen implements UIScreen {
     const left = this.report.journalTotal - this.report.journal;
     const hint = document.createElement('p');
     hint.className = 'lp-hint';
-    hint.textContent = left > 0 ? tp('report.blank', left) : t('report.full');
+    hint.textContent = this.onLetter ? t('report.letter') : left > 0 ? tp('report.blank', left) : t('report.full');
+    if (this.onLetter) hint.classList.add('lp-hint--call');
 
     const actions = document.createElement('div');
     actions.className = 'lp-actions';
@@ -105,8 +113,8 @@ export class RouteReportScreen implements UIScreen {
     const roam = document.createElement('button');
     roam.className = 'lp-btn lp-btn--primary';
     roam.type = 'button';
-    roam.textContent = t('report.keepExploring');
-    roam.addEventListener('click', () => this.bus.emit('ui:requestResume'));
+    roam.textContent = t(this.onLetter ? 'report.toBea' : 'report.keepExploring');
+    roam.addEventListener('click', () => this.leave());
 
     actions.appendChild(roam);
     panel.append(hint, actions);
@@ -116,8 +124,13 @@ export class RouteReportScreen implements UIScreen {
   }
 
   onBack(): boolean {
-    this.bus.emit('ui:requestResume');
+    this.leave();
     return true;
+  }
+
+  private leave(): void {
+    this.bus.emit('ui:requestResume');
+    this.onLetter?.();
   }
 
   private stat(label: string, value: string): HTMLElement {

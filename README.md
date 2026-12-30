@@ -16,6 +16,7 @@ npm run dev          # http://localhost:5173
 npm run test         # unit tests (Vitest)
 npm run test:e2e     # movement smoke test (needs `npm run dev` running)
 npm run test:play    # full delivery playthrough in a browser
+npm run test:ending  # the ending, three ways at once, in a browser
 npm run test:all     # typecheck + lint + unit + build
 ```
 
@@ -118,21 +119,30 @@ data is authored in.
   district by day that lift off as she passes and settle on the flowers of
   the meadows she sows, and gulls wheeling and crying over Tidebreak
   ([`docs/42`](docs/42-gulls-butterflies-on-flowers-and-the-first-line.md))
+- **Light by the hour** ([`docs/43`](docs/43-lamps-by-the-hour-a-beam-and-the-festivals-lanterns.md)):
+  lamps come up at dusk or in a downpour and are out by day; the lighthouse
+  has a beam that goes round; and strings of paper lanterns hang in every
+  district, dark until the light is brought, which then runs along them
 - **The festival**: the last delivery runs the day on to the golden hour, and
   every evening after that there are fireworks over the mountain and the
   residents let sky lanterns go
+- **The last letter** ([`docs/44`](docs/44-the-last-letter.md)): a look back
+  over the lit planet from above the lighthouse, and then one letter left in
+  the bag, addressed to the courier. Whoever shares the game can write it:
+  `/tools/letter.html` on the dev server makes a link that carries it
 - **Five spells** ([`docs/32`](docs/32-small-magic.md)), learned along the
   round: a thread of light to whoever is waiting, a feather-light jump onto
   the roofs, a meadow that opens round her feet and stays, fireflies that
   find what is lost, and sky lanterns for the festival
-- 365 unit tests, two browser suites including a scripted playthrough
+- 394 unit tests, three browser suites including a scripted playthrough and
+  the ending
 
 Payload today: 0.3 MB gzipped JS, 7.6 MB of models, 16.5 MB for the VRM plus
 0.5 MB of captured clips, 2.2 MB of audio. Grass, trees, leaf textures, sky
 and water are all generated at load. The 2.9 MB Meshy heroine is only
 fetched if the VRM fails to load.
 
-Not yet built: composed music, day/night and weather.
+Not yet built: composed music.
 Phase 5 in [`docs/13-roadmap.md`](docs/13-roadmap.md).
 
 ## Looking at it
@@ -149,6 +159,9 @@ node tools/shoot-player.mjs out/    # the courier in the game: back, front, four
 node tools/shoot-motion.mjs out/m   # her clips as a contact sheet, with foot slide measured
 node tools/shoot-spells.mjs out/    # every spell cast and photographed, the jump measured, the bar on a phone
 ```
+
+`http://localhost:5173/?finale` opens the game one step from the last
+delivery, on a save of its own, for looking at the ending.
 
 ## Regenerating the audio
 

@@ -270,6 +270,8 @@ export interface EnvironmentFrame {
   camera: THREE.Camera;
   /** 0 = every district dark, 1 = all lit. */
   illumination: number;
+  /** How far above the air the camera is, 0–1: it thins the haze between it and the ground. */
+  aloft?: number;
   elapsed: number;
   /** Orbital menu shot: no fog, sun keyed from the camera. */
   menu: boolean;
@@ -603,7 +605,8 @@ export class Environment {
     const u = atmosphereUniforms;
     u.atmoSunDir.value.copy(this.state.sunDir);
     u.atmoSunColour.value.copy(this.state.sunColour);
-    u.atmoParams.value.set(this.hazeDensity, this.mistDensity, MIST_FALLOFF, this.state.glow);
+    const air = 1 - 0.8 * (frame.aloft ?? 0);
+    u.atmoParams.value.set(this.hazeDensity * air, this.mistDensity * air, MIST_FALLOFF, this.state.glow);
 
     // The sky as light: recapture when the mood or the sun has moved,
     // rotate every frame.

@@ -43,6 +43,8 @@ Sizes: measure, do not eyeball. A resident fitted to 1.6 m once drew at 1.9 m be
 | Spells: the thread, Featherstep, a meadow, fireflies, sky lanterns, the bar | `node tools/shoot-spells.mjs <outDir>` — casts all five and photographs them (the thread near and from across the planet, from behind and the side; the top of a feather jump; meadows behind, in front and from above; fireflies going out and waiting over finds; lanterns over the festival toward Fuji; a refusal; the bar on a phone), and prints the jump height on foot and with Featherstep, the fireflies waiting and the lanterns aloft. Additive light vanishes on a daytime sky: judge the thread and the motes in these pictures, not by the numbers |
 | Movement still works | `npm run test:e2e` |
 | Whole game still completes | `npm run test:play` → writes `playthrough.png` (set `LUMENPOST_SHOT=<path>` to write elsewhere) |
+| What stands where; does a path, a pole or a cord run through something? | `node tools/map-districts.mjs <out.png> [landing,spire,…] [metres]` — a map from above, from the layout alone, in two seconds (docs/38, docs/43) |
+| The ending | `http://localhost:5173/?finale` opens one step from the last delivery on a throw-away save; `npm run test:ending` walks it three ways (docs/44) |
 
 ## Gotchas
 

@@ -23,6 +23,40 @@ const _pivotUp = new THREE.Vector3();
 /** Scenery under this many triangles is cheaper to test directly than to index. */
 const BVH_WORTH_IT = 96;
 
+const _instance = new THREE.Mesh();
+const _instanceLocal = new THREE.Matrix4();
+const _instanceBound = new THREE.Sphere();
+
+/**
+ * Cast a ray at each copy of an instanced mesh, through the geometry's index.
+ *
+ * `acceleratedRaycast` knows nothing of instances: given an InstancedMesh it
+ * tests the one shape at the mesh's own origin, the middle of the planet,
+ * and never hits it. Every imported house, gate and lantern is instanced, so
+ * from the day they were indexed the camera went through all of them
+ * (docs/44).
+ */
+export function instancedRaycast(
+  this: THREE.InstancedMesh,
+  raycaster: THREE.Raycaster,
+  hits: THREE.Intersection[],
+): void {
+  if (!this.geometry.boundingSphere) this.geometry.computeBoundingSphere();
+  _instance.geometry = this.geometry;
+  _instance.material = this.material;
+  const first = hits.length;
+  for (let i = 0; i < this.count; i++) {
+    this.getMatrixAt(i, _instanceLocal);
+    _instance.matrixWorld.multiplyMatrices(this.matrixWorld, _instanceLocal);
+    _instanceBound.copy(this.geometry.boundingSphere!).applyMatrix4(_instance.matrixWorld);
+    const reach = raycaster.far + _instanceBound.radius;
+    if (_instanceBound.center.distanceToSquared(raycaster.ray.origin) > reach * reach) continue;
+    if (!raycaster.ray.intersectsSphere(_instanceBound)) continue;
+    acceleratedRaycast.call(_instance, raycaster, hits);
+  }
+  for (let i = first; i < hits.length; i++) hits[i]!.object = this;
+}
+
 /**
  * Step a critically damped spring toward `target`. No overshoot, no wobble,
  * and the same motion at any frame rate.
@@ -281,7 +315,9 @@ export class FollowRig {
         const triangles = (index ? index.count : (position?.count ?? 0)) / 3;
         if (triangles >= BVH_WORTH_IT) mesh.geometry.boundsTree = new MeshBVH(mesh.geometry);
       }
-      if (mesh.isMesh && mesh.geometry?.boundsTree) mesh.raycast = acceleratedRaycast;
+      if (mesh.isMesh && mesh.geometry?.boundsTree) {
+        mesh.raycast = (mesh as THREE.InstancedMesh).isInstancedMesh ? instancedRaycast : acceleratedRaycast;
+      }
       this.occluders.push(object);
     }
   }

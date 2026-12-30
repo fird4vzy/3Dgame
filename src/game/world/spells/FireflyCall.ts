@@ -317,6 +317,10 @@ export function softDot(): THREE.Texture {
     }
   }
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  // A data texture is drawn unfiltered unless told otherwise, and a glow a
+  // metre across showed its thirty-two pixels as thirty-two squares.
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   _dot = texture;
   return texture;

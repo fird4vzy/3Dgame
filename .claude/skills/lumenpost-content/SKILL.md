@@ -27,6 +27,10 @@ The game ships in English and Russian (docs/39). The data files stay in English;
 
 Interface text is never written in code: it is a key in `src/engine/i18n/locales/en.json` with its twin in `ru.json`, read with `t('key', { params })`; anything counted uses `tp('key', n)` with `.one`/`.other` in English and `.one`/`.few`/`.many`/`.other` in Russian. A number and its unit are joined by a non-breaking space (`{n} м`).
 
+## The last letter
+
+The letter the game comes with, and how Bea hands it over, are `src/data/letter.ts` with their Russian in `ru.ts` (`letter`). Anyone can put their own in the link instead (`tools/letter.html`, docs/44); a personal one never goes into the repo.
+
 ## Things to find
 
 Stamps, keepsakes, postcards, timed courses, small talk and ranks are `src/data/activities.ts`. A new entry needs no code; points off the coast are moved ashore at build (`landPoint`). `tests/unit/activities.test.ts` checks ids are unique, every blank has a hint, and a course can be run inside its bronze time.

@@ -284,6 +284,7 @@ export const SMALL_TALK: Record<string, SmallTalk> = {
     lit: [
       'Look at that. The plaza remembers.',
       'There is a round the old lamplighter used to run — ring the bell east of here, if your legs are up to it.',
+      'Something else rustling at the bottom of your bag? Leave it. It is not time for that one yet.',
     ],
   },
   mara: {

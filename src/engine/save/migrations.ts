@@ -45,6 +45,9 @@ export const migrations: Record<number, (save: AnySave) => AnySave> = {
     if (settings.language === 'en') settings.language = 'auto';
     return { ...save, schemaVersion: 5, settings };
   },
+  // v5 → v6: the last letter. Nothing to convert — a game finished before
+  // there was one has it still to come, and `fill` says it is unread.
+  5: (save) => ({ ...save, schemaVersion: 6 }),
 };
 
 export interface MigrationResult {
@@ -104,6 +107,11 @@ function fillJournal(value: unknown): SaveData['progress']['journal'] {
   };
 }
 
+function fillLetter(value: unknown): SaveData['progress']['letter'] {
+  const letter = (typeof value === 'object' && value !== null ? value : {}) as AnySave;
+  return { read: letter.read === true, answer: typeof letter.answer === 'string' ? letter.answer : null };
+}
+
 /**
  * Backfill anything missing with defaults.
  *
@@ -135,6 +143,7 @@ function fill(save: AnySave): SaveData {
         typeof progress.hour === 'number' && Number.isFinite(progress.hour) && progress.hour >= 0 && progress.hour < 24
           ? progress.hour
           : null,
+      letter: fillLetter(progress.letter),
     },
     settings: { ...DEFAULT_SETTINGS, ...(settings as object) },
     stats: {

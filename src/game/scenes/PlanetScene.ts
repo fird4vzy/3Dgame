@@ -24,6 +24,7 @@ import {
 import { SphericalCharacterController } from '@game/components/SphericalCharacterController';
 import { GlideComponent } from '@game/components/GlideComponent';
 import { FollowRig } from '@game/camera/FollowRig';
+import { Flyover, FLYOVER_SECONDS } from '@game/camera/Flyover';
 import { createPlaceholderCharacter } from '@game/entities/PlaceholderCharacter';
 import {
   createLamp,
@@ -37,7 +38,7 @@ import { InteractionSystem } from '@game/systems/InteractionSystem';
 import { WarmthSystem } from '@game/systems/WarmthSystem';
 import { QuestSystem } from '@game/systems/QuestSystem';
 import { DialogueSystem } from '@game/systems/DialogueSystem';
-import { IlluminationSystem } from '@game/systems/IlluminationSystem';
+import { IlluminationSystem, lampsBurn } from '@game/systems/IlluminationSystem';
 import { DeliverySystem } from '@game/systems/DeliverySystem';
 import { ShardSystem } from '@game/systems/ShardSystem';
 import { JournalSystem } from '@game/systems/JournalSystem';
@@ -58,11 +59,23 @@ import { buildGroundCover } from '@game/entities/groundCover';
 import { Cats, catSpots } from '@game/entities/cats';
 import { Wildlife, planWildlife } from '@game/world/Wildlife';
 import { Storm } from '@game/world/Storm';
+import { LighthouseBeam, beamInAir } from '@game/world/LighthouseBeam';
+import { LanternStrings } from '@game/world/LanternStrings';
+import { planGarlands } from '@game/world/garlands';
+import { MOUNTAIN_TURN, opening, overTheShoulder } from '@game/world/opening';
 import { loadInstancedProp, type InstancedPropOptions } from '@engine/render/instancedProp';
 import { loadStylisedModel } from '@engine/render/stylise';
 import { createStarfield } from '@game/world/Skydome';
 import { Environment } from '@game/world/Environment';
-import { DayClock, FESTIVAL_HOUR, isFestivalNight, isLanternHour, starlight, sunDirection } from '@game/world/DayCycle';
+import {
+  DayClock,
+  FESTIVAL_HOUR,
+  isFestivalNight,
+  isLanternHour,
+  starlight,
+  sunDirection,
+  sunlight,
+} from '@game/world/DayCycle';
 import { Weather } from '@game/world/Weather';
 import { Rain, type Shelter } from '@game/world/Rain';
 import { WINDOWS, WindowGlow, windowsLit } from '@game/world/WindowGlow';
@@ -116,6 +129,40 @@ const _emitPos = new THREE.Vector3();
 const DUST_COLOUR = new THREE.Color('#b9ae94');
 /** A wet step throws water, not dust. */
 const SPLASH_COLOUR = new THREE.Color('#d4e2f0');
+/** When the look back over the planet ends: the lanterns up, the last of the light behind the mountain. */
+const NIGHTFALL_HOUR = 18.7;
+/** A longer lens than hers, for the look back. */
+const FLYOVER_FOV = 48;
+/** Over paper white, so that a spark burns rather than being a dot of paint. */
+const FIREWORK_GLOW = 2.4;
+const fireworkColour = (): THREE.Color =>
+  new THREE.Color().setHSL(Math.random(), 0.85, 0.6).multiplyScalar(FIREWORK_GLOW);
+/** A shaped burst's shells: how far out each goes, and how brightly it burns. */
+const HEART_SHELLS: ReadonlyArray<readonly [reach: number, glow: number]> = [[1, 1], [0.9, 0.55], [0.78, 0.28]];
+const RING_SHELLS: ReadonlyArray<readonly [reach: number, glow: number]> = [[1, 1], [0.87, 0.5]];
+/** How many fireworks answer her. */
+const SALUTE = { bursts: 13 } as const;
+const _salute = new THREE.Vector3();
+
+/** A heart, as points about its middle, the farthest one unit out. */
+function heartOutline(points: number): Array<readonly [x: number, y: number]> {
+  return Array.from({ length: points }, (_, i) => {
+    const a = (i / points) * Math.PI * 2;
+    const x = 16 * Math.sin(a) ** 3;
+    const y = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+    return [x / 17, (y + 2.5) / 17] as const;
+  });
+}
+
+function ringOutline(points: number): Array<readonly [x: number, y: number]> {
+  return Array.from({ length: points }, (_, i) => {
+    const a = (i / points) * Math.PI * 2;
+    // Two rings, one inside the other: a chrysanthemum, near enough.
+    const reach = i % 2 === 0 ? 1 : 0.55;
+    return [Math.cos(a) * reach, Math.sin(a) * reach] as const;
+  });
+}
+
 /** Matches the shard mesh's emissive, so the burst reads as the shard itself. */
 const SHARD_COLOUR = new THREE.Color('#f6bd60');
 const _frustum = new THREE.Frustum();
@@ -241,7 +288,9 @@ export class PlanetScene implements IScene {
   private readonly obstacleBatches: Float32Array[] = [];
   private obstaclesDirty = false;
   private obstacleClock = 0;
-  private lighthouse: { lamp: THREE.Mesh; light: THREE.PointLight } | null = null;
+  private lighthouse: { lamp: THREE.Mesh; light: THREE.PointLight; beam: LighthouseBeam } | null = null;
+  /** The festival's paper lanterns, on cords between bamboo poles (docs/43). */
+  private strings: LanternStrings | null = null;
   private stars: THREE.Points | null = null;
   /** Resident rigs, for the idle sway. */
   private villagerRigs: Array<{ rig: RenRig; phase: number; body: THREE.Object3D }> = [];
@@ -363,10 +412,12 @@ export class PlanetScene implements IScene {
     const side = _emitPos.crossVectors(toward, up).normalize();
     const origin = player
       .clone()
-      .addScaledVector(toward, 26 + Math.random() * 16)
+      .addScaledVector(toward, 28 + Math.random() * 16)
       .addScaledVector(side, (Math.random() - 0.5) * 44)
-      .addScaledVector(up, 15 + Math.random() * 9);
-    const colour = new THREE.Color().setHSL(Math.random(), 0.85, 0.62);
+      // Over the mountain's shoulders. They went off at twice the height, out
+      // of the top of the picture for anyone not looking straight up.
+      .addScaledVector(up, 6 + Math.random() * 9);
+    const colour = fireworkColour();
     this.particles.emit({
       position: origin,
       count: 70,
@@ -564,24 +615,18 @@ export class PlanetScene implements IScene {
     this.spellEffects.reset();
     this.activities.reset();
     this.setPhotoMode(false);
+    this.salute = null;
+    this.endFlyover();
     this.talkTurn.clear();
     this.warmth.clear();
     this.detachParcel();
     this.particles.clear();
     this.refreshNpcPrompts();
 
-    const spawn = this.spawnPoint();
+    const spawn = opening();
     this.controller.teleport(spawn.position, spawn.forward);
-    this.rig.reset(spawn.position, this.openingView(spawn));
+    this.rig.reset(spawn.position, spawn.view);
     this.composeSky(spawn);
-  }
-
-  /**
-   * The camera's first heading: off her shoulder, not straight behind her,
-   * so she does not stand in front of the man she is about to talk to.
-   */
-  private openingView(spawn: { position: THREE.Vector3; forward: THREE.Vector3 }): THREE.Vector3 {
-    return spawn.forward.clone().applyAxisAngle(spawn.position.clone().normalize(), 0.5);
   }
 
   /**
@@ -590,24 +635,7 @@ export class PlanetScene implements IScene {
    */
   private composeSky(spawn: { position: THREE.Vector3; forward: THREE.Vector3 }): void {
     const up = spawn.position.clone().normalize();
-    this.environment.resetFrame(spawn.position, spawn.forward.clone().applyAxisAngle(up, 0.12));
-  }
-
-  /**
-   * Where a run begins: a few steps from the postmaster, facing him, so the
-   * first thing on screen is the person with the first thing to say.
-   */
-  private spawnPoint(): { position: THREE.Vector3; forward: THREE.Vector3 } {
-    const odd = npcById('odd');
-    const position = odd
-      ? surfacePoint({ lat: odd.at.lat - 2.2, lon: odd.at.lon + 1.4 }, 0.2)
-      : PlanetTerrain.findSpawn();
-    const up = position.clone().normalize();
-    const forward = odd
-      ? surfacePoint(odd.at, 0).sub(position).projectOnPlane(up)
-      : new THREE.Vector3(0, 1, 0).projectOnPlane(up);
-    if (forward.lengthSq() < 1e-6) forward.set(1, 0, 0).projectOnPlane(up);
-    return { position, forward: forward.normalize() };
+    this.environment.resetFrame(spawn.position, spawn.forward.clone().applyAxisAngle(up, MOUNTAIN_TURN));
   }
 
   /**
@@ -629,7 +657,7 @@ export class PlanetScene implements IScene {
       this.player.object3D.getWorldDirection(_forward);
       this.rig.reset(
         this.controller.smoothedPosition,
-        this.openingView({ position: this.controller.smoothedPosition, forward: _forward }),
+        overTheShoulder(this.controller.smoothedPosition, _forward),
       );
     }
   }
@@ -791,7 +819,11 @@ export class PlanetScene implements IScene {
     if (this.paused) return;
     this.lastDelta = dt;
     this.world.update(dt);
+    this.illumination.setBurning(
+      this.menuMode ? 1 : lampsBurn(this.environment.sunHeight, this.weather.state),
+    );
     this.illumination.update(dt);
+    this.updateStrings(dt);
     this.lampLights.update(this.player.object3D.position);
     this.shards.update(dt, this.player.object3D.position);
     this.syncCharacterAnimation(dt);
@@ -803,6 +835,7 @@ export class PlanetScene implements IScene {
       this.spellEffects.update(dt);
     }
     this.updateFestival(dt);
+    this.updateSalute(dt);
     if (this.character) {
       // She is behind the lens, not in front of it.
       this.character.object3D.visible = this.rig.photoAmount < 0.5;
@@ -819,7 +852,7 @@ export class PlanetScene implements IScene {
     this.updateFireflies(dt);
     this.updatePetals(dt);
     this.updateParcelVisual(dt);
-    this.updateLighthouse();
+    this.updateLighthouse(dt);
     this.updateWindows();
     this.updateBea(dt);
     this.updateSteam(dt);
@@ -839,6 +872,8 @@ export class PlanetScene implements IScene {
 
     if (this.menuMode) {
       this.updateMenuCamera(dt);
+    } else if (this.flyover) {
+      this.flyover.view.update(dt, this.renderer.camera);
     } else {
       this.rig.update(dt, this.controller.smoothedPosition, this.controller.planarSpeed);
     }
@@ -848,6 +883,7 @@ export class PlanetScene implements IScene {
         anchor: this.controller.smoothedPosition,
         camera: this.renderer.camera,
         illumination: this.illuminationFraction,
+        aloft: this.flyover?.view.height ?? 0,
         elapsed: this.skyClock,
         menu: this.menuMode,
         hour: this.clock.hour,
@@ -866,11 +902,15 @@ export class PlanetScene implements IScene {
     // every material's fog chunk.
     const night = this.menuMode ? 0 : this.environment.night;
     const graded = this.renderer.postFX.isEnabled;
-    this.renderer.postFX.setNight(graded ? night : 0);
+    // Once the sun is down the lamps are what lights the grass.
+    const lamplit = this.menuMode ? 0 : lampsBurn(this.environment.sunHeight, this.weather.state) * (1 - sunlight(this.environment.sunHeight));
+    this.renderer.postFX.setNight(graded ? night : 0, graded ? lamplit : 0);
     this.renderer.postFX.setOvercast(this.menuMode ? 0 : this.weather.state.cloud);
     atmosphereUniforms.atmoNight.value = graded ? 0 : night;
+    atmosphereUniforms.atmoLamps.value = graded ? 0 : lamplit;
     this.cullBelowHorizon();
     this.cullInstancesBelowHorizon(dt);
+    if (this.flyover?.view.done) this.endFlyover();
     if (this.photoMode) this.activities.frame(this.renderer.camera);
     if (this.character) {
       this.player.object3D.getWorldDirection(_charFacing);
@@ -905,6 +945,8 @@ export class PlanetScene implements IScene {
     this.grass?.dispose();
     this.waterReflection?.dispose();
     this.fireflies.dispose();
+    this.strings?.dispose();
+    this.lighthouse?.beam.dispose();
     this.rain.dispose();
     this.particles.dispose();
     this.spellEffects.dispose();
@@ -920,7 +962,12 @@ export class PlanetScene implements IScene {
   // ── queries used by the HUD ─────────────────────────────────────────────
 
   /** Where the compass should point: the giver, then the recipient. */
-  get objectiveTarget(): { position: THREE.Vector3; hint: string; title: string; kind: 'course' | 'deliver' | 'collect' } | null {
+  get objectiveTarget(): {
+    position: THREE.Vector3;
+    hint: string;
+    title: string;
+    kind: 'course' | 'deliver' | 'collect' | 'letter';
+  } | null {
     const lantern = this.activities?.courseTarget;
     if (lantern) return { position: lantern, hint: '', title: '', kind: 'course' };
     const active = this.quests.active;
@@ -933,6 +980,8 @@ export class PlanetScene implements IScene {
       const object = this.npcObjects.get(next.def.giver);
       if (object) return { position: object.position, hint: '', title: '', kind: 'collect' };
     }
+    const bea = this.letterDue ? this.npcObjects.get('bea') : undefined;
+    if (bea) return { position: bea.position, hint: '', title: '', kind: 'letter' };
     return null;
   }
 
@@ -1041,7 +1090,7 @@ export class PlanetScene implements IScene {
   }
 
   private buildPlayer(): void {
-    const { position: spawn, forward } = this.spawnPoint();
+    const { position: spawn, forward, view } = opening();
 
     this.player = new Entity('player', new THREE.Group());
     this.player.object3D.add(createPlaceholderCharacter());
@@ -1086,7 +1135,7 @@ export class PlanetScene implements IScene {
     this.rig = new FollowRig(this.renderer.camera, this.input, this.collision, (deg) =>
       this.renderer.setBaseFov(deg),
     );
-    this.rig.reset(spawn, this.openingView({ position: spawn, forward }));
+    this.rig.reset(spawn, view);
     this.composeSky({ position: spawn, forward });
 
     this.bus.emit('player:spawned', { entityId: this.player.id });
@@ -1287,7 +1336,10 @@ export class PlanetScene implements IScene {
     group.position.copy(spirePoint);
     group.quaternion.copy(surfaceQuaternion(spirePoint, this.layout.approach.doorYaw));
     this.world.scene.add(group);
-    this.lighthouse = { lamp, light };
+    const beam = new LighthouseBeam();
+    beam.group.position.copy(lamp.position);
+    group.add(beam.group);
+    this.lighthouse = { lamp, light, beam };
 
     // Authored tower over the procedural one.
     //
@@ -1310,6 +1362,36 @@ export class PlanetScene implements IScene {
         yaws: [sea.yaw],
         scaleJitter: 0,
       });
+    }
+
+    // The festival's own lanterns, dark until the light is brought. It runs
+    // along the strings from whoever took the parcel.
+    const broughtTo = (id: string): THREE.Vector3 => surfacePoint(npcById(id)!.at, 1);
+    const plan = planGarlands(this.layout);
+    this.strings = new LanternStrings(
+      plan,
+      new Map<DistrictId, THREE.Vector3>([
+        ['landing', broughtTo('mara')],
+        ['bramblewood', broughtTo('wren')],
+        ['coil', broughtTo('finn')],
+        ['tidebreak', broughtTo('sol')],
+        ['spire', this.layout.approach.beaTower.position],
+      ]),
+    );
+    this.world.scene.add(this.strings.group);
+    this.addObstacle(this.strings.poles);
+    // What they light, they light as one more lamp of the district's, lent
+    // from the same pool: a light of its own would change how many there are.
+    for (const { district, position } of plan.pools) {
+      const lamps = this.lampGroups.get(district);
+      if (!lamps) continue;
+      // Forty lanterns, not one: high up, wide and even, with no hot spot.
+      const light = new THREE.PointLight(0xffffff, 0, 20, 0.9);
+      light.userData.candela = 11;
+      light.position.copy(position);
+      this.lampLights.addSource(light);
+      lamps.lights.push(light);
+      lamps.delays.push(0.2);
     }
   }
 
@@ -1403,6 +1485,7 @@ export class PlanetScene implements IScene {
         enabled: true,
         onInteract: () => {
           if (this.delivery.roleFor(npc.id)) void this.delivery.interactWith(npc.id);
+          else if (npc.id === 'bea' && this.letterDue) this.bus.emit('letter:asked');
           else this.smallTalk(npc.id);
         },
       });
@@ -1493,7 +1576,7 @@ export class PlanetScene implements IScene {
 
       // Everyone can be talked to; the ring marks who has business with her.
       this.interaction.setEnabled(`npc_${npc.id}`, role !== null || SMALL_TALK[npc.id] !== undefined);
-      if (ring) ring.visible = role !== null;
+      if (ring) ring.visible = role !== null || (npc.id === 'bea' && this.letterDue);
     }
   }
 
@@ -1516,6 +1599,22 @@ export class PlanetScene implements IScene {
       const thermal = centre.clone().addScaledVector(centre.clone().normalize(), 3);
       this.thermals.push(thermal);
     }
+  }
+
+  /**
+   * The last delivery, one step from made: four districts lit, the fifth
+   * parcel in her hand, Bea across the path. For looking at the ending
+   * without the day before it (`?finale`, in development).
+   */
+  rehearseFinale(): void {
+    const last = this.quests.nextAvailable;
+    if (!last || last.def.recipient !== 'bea') return;
+    this.quests.accept(last.def.id, performance.now());
+    this.quests.markCarrying(last.def.id);
+    this.warmth.track(last.def.id, last.def.parcel.warmthSeconds);
+    this.attachParcel(last.def.id, last.def.parcel.colour, last.def.parcel.weight);
+    this.refreshNpcPrompts();
+    this.standBefore('bea');
   }
 
   // ── parcel handling ─────────────────────────────────────────────────────
@@ -1747,18 +1846,23 @@ export class PlanetScene implements IScene {
    */
   private updateBea(dt: number): void {
     this.beaClock -= dt;
-    if (this.beaClock > 0) return;
+    if (this.beaClock <= 0) this.placeBea(false);
+  }
+
+  /** @param now Whoever is looking: it is behind a cut. */
+  private placeBea(now: boolean): void {
     this.beaClock = 1;
     const body = this.npcObjects.get('bea');
     const spot = this.npcSpots.get('bea');
     if (!body || !spot) return;
-    const waiting = this.quests.active?.def.recipient === 'bea';
+    // She waits there too with word of the last letter.
+    const waiting = this.quests.active?.def.recipient === 'bea' || this.letterDue;
     const place = waiting ? this.layout.approach.beaTower : this.layout.approach.beaHome;
     _beaAt.copy(place.position).addScaledVector(_beaUp.copy(place.position).normalize(), 0.05);
     if (body.position.distanceToSquared(_beaAt) < 0.01) return;
     const her = this.controller.smoothedPosition;
     const unseen = her.distanceTo(body.position) > 20 && her.distanceTo(_beaAt) > 20;
-    if (this.beaPlaced && !unseen) return;
+    if (this.beaPlaced && !unseen && !now) return;
     body.position.copy(_beaAt);
     body.quaternion.copy(surfaceQuaternion(_beaAt, place.yaw));
     spot.copy(_beaAt);
@@ -1774,15 +1878,202 @@ export class PlanetScene implements IScene {
     for (const { glow, district } of this.windowGlows) glow.set(evening * this.districts.get(district).light);
   }
 
-  /** The lighthouse lamp tracks The Spire's illumination. */
-  private updateLighthouse(): void {
+  // ── the end of the day (docs/44) ────────────────────────────────────────
+
+  /** A letter still in the bag, with her own name on it. */
+  private letterWaiting = false;
+  private flyover: { view: Flyover; landed: () => void } | null = null;
+  /** The sky answering her: bursts left to go, and seconds to the next. */
+  private salute: { shape: 'round' | 'heart'; left: number; clock: number } | null = null;
+
+  /** Whether the last letter is still to be read; once every parcel is delivered, Bea has word of it. */
+  setLetterWaiting(waiting: boolean): void {
+    this.letterWaiting = waiting;
+    this.refreshNpcPrompts();
+  }
+
+  private get letterDue(): boolean {
+    return this.letterWaiting && this.quests.allComplete;
+  }
+
+  /**
+   * Look back over the planet from above the lighthouse, the evening running
+   * on underneath. Resolves when the camera has stopped, or been stopped.
+   */
+  flyOver(): Promise<void> {
+    this.endFlyover();
+    const view = new Flyover(this.layout.lighthouse, this.environment.landmarkDirection);
+    if (this.clock.isTurning) this.clock.hurryTo(NIGHTFALL_HOUR, FLYOVER_SECONDS * 0.9);
+    this.renderer.setBaseFov(FLYOVER_FOV);
+    return new Promise((landed) => {
+      this.flyover = { view, landed };
+    });
+  }
+
+  /** Come down: at the end, or because she has seen enough. The camera is hers again. */
+  endFlyover(): void {
+    const flight = this.flyover;
+    this.flyover = null;
+    flight?.landed();
+  }
+
+  /** Put her in front of a resident, face to face. For behind a cut: nothing walks her there. */
+  standBefore(npcId: string): void {
+    const body = this.npcObjects.get(npcId);
+    if (!body) return;
+    if (npcId === 'bea') this.placeBea(true);
+    const up = body.position.clone().normalize();
+    const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(body.quaternion).projectOnPlane(up).normalize();
+    const spot = body.position.clone().addScaledVector(facing, 1.9).normalize();
+    spot.multiplyScalar(PlanetTerrain.heightAt(spot) + 0.1);
+    const toward = facing.negate();
+    this.controller.teleport(spot, toward);
+    this.rig.reset(spot, this.clearView(spot, toward));
+  }
+
+  /**
+   * A heading for a camera cut to behind someone: off one shoulder if there is
+   * room for the camera there, off the other if not, and straight behind her
+   * at worst. The rig pulls in from a wall that comes between them; it was
+   * never meant to be put down on the far side of one.
+   */
+  private clearView(spot: THREE.Vector3, toward: THREE.Vector3): THREE.Vector3 {
+    const up = spot.clone().normalize();
+    const houses = [this.layout.keeper.position, ...this.layout.districts.get('landing')!.props];
+    for (const turn of [0.42, -0.42, 0.2, -0.2]) {
+      const heading = toward.clone().applyAxisAngle(up, turn);
+      const eye = spot.clone().addScaledVector(heading, -5.4);
+      if (houses.every((house) => house.distanceTo(eye) > 4)) return heading;
+    }
+    return toward;
+  }
+
+  /** She has answered the letter, and the sky says it back. */
+  celebrateLetter(shape: 'round' | 'heart'): void {
+    this.playOneShot('celebrate', 2.4);
+    this.salute = { shape, left: SALUTE.bursts, clock: 0.5 };
+  }
+
+  private updateSalute(dt: number): void {
+    const salute = this.salute;
+    if (!salute) return;
+    salute.clock -= dt;
+    if (salute.clock > 0) return;
+    const fired = SALUTE.bursts - salute.left;
+    // One thing said clearly, then everyone joining in.
+    salute.clock = fired === 0 ? 1.6 : 0.45 + Math.random() * 0.3;
+
+    const player = this.controller.smoothedPosition;
+    const up = _emitUp.copy(player).normalize();
+    const ahead = this.renderer.camera.getWorldDirection(_salute).projectOnPlane(up).normalize();
+    const side = _emitPos.crossVectors(ahead, up).normalize();
+    const big = fired === 0;
+    const shaped = big || fired % 3 === 0;
+    this.burst(
+      big ? this.openSky(27) : this.inView((Math.random() - 0.5) * 1.7, 0.3 + Math.random() * 0.55, 28 + Math.random() * 12),
+      shaped ? salute.shape : 'round',
+      big ? 7 : 3.4 + Math.random() * 1.6,
+      big ? new THREE.Color('#ff4a40').multiplyScalar(FIREWORK_GLOW * 1.9) : fireworkColour(),
+      big ? 1.5 : 1,
+    );
+
+    // And a lantern or two let go beside her.
+    for (let i = 0; i < 2; i++) {
+      const around = Math.random() * Math.PI * 2;
+      const away = 2.5 + Math.random() * 6;
+      const from = player
+        .clone()
+        .addScaledVector(ahead, Math.cos(around) * away + 3)
+        .addScaledVector(side, Math.sin(around) * away)
+        .addScaledVector(up, 1 + Math.random());
+      this.spellEffects.releaseLantern(from);
+    }
+
+    salute.left--;
+    if (salute.left <= 0) this.salute = null;
+  }
+
+  /** The point `metres` from the lens at a place in the picture: −1 to 1 across it and up it. */
+  private inView(across: number, upward: number, metres: number): THREE.Vector3 {
+    const camera = this.renderer.camera;
+    const point = new THREE.Vector3(across, upward, 0.5).unproject(camera);
+    return point.sub(camera.position).normalize().multiplyScalar(metres).add(camera.position);
+  }
+
+  /** A place in the picture with nothing standing in front of it: where the one that matters goes off. */
+  private openSky(metres: number): THREE.Vector3 {
+    const camera = this.renderer.camera;
+    const ray = new THREE.Raycaster();
+    ray.far = metres;
+    for (const upward of [0.4, 0.55]) {
+      for (const across of [0.12, 0.36, -0.12, 0.56, -0.36, -0.56]) {
+        const point = this.inView(across, upward, metres);
+        ray.set(camera.position, point.clone().sub(camera.position).normalize());
+        if (ray.intersectObjects(this.cameraOccluders, false).length === 0) return point;
+      }
+    }
+    return this.inView(0.12, 0.6, metres);
+  }
+
+  /** One firework that opens into a shape, flat on to the camera. */
+  private burst(origin: THREE.Vector3, shape: 'round' | 'heart', speed: number, colour: THREE.Color, weight = 1): void {
+    const up = origin.clone().normalize();
+    const toward = origin.clone().sub(this.renderer.camera.position).normalize();
+    const right = toward.clone().cross(up).normalize();
+    const lift = right.clone().cross(toward).normalize();
+    const gravity = up.clone().multiplyScalar(-1.1);
+    const outline = shape === 'heart' ? heartOutline(64) : ringOutline(60);
+    const direction = new THREE.Vector3();
+    const ember = colour.clone();
+    // The line itself, and two fainter ones inside it that are left behind.
+    for (const [shell, glow] of shape === 'heart' ? HEART_SHELLS : RING_SHELLS) {
+      ember.copy(colour).multiplyScalar(glow);
+      for (const [x, y] of outline) {
+        const length = Math.hypot(x, y);
+        direction.copy(right).multiplyScalar(x / length).addScaledVector(lift, y / length);
+        this.particles.emit({
+          position: origin,
+          count: 1,
+          colour: ember,
+          speed: [speed * shell * length * 0.99, speed * shell * length * 1.02],
+          life: [2.1, 2.8],
+          size: [0.42 * weight, 0.58 * weight],
+          direction,
+          spread: 0,
+          gravity,
+          drag: 0.9,
+        });
+      }
+    }
+    this.bus.emit('festival:burst', { x: origin.x, y: origin.y, z: origin.z });
+  }
+
+  /** The festival's strings light with their district, and burn by the hour. */
+  private updateStrings(dt: number): void {
+    if (!this.strings) return;
+    this.strings.update(dt);
+    for (const { def, light } of this.districts.all) {
+      this.strings.light(def.id, light, this.illumination.burningIn(def.id));
+    }
+  }
+
+  /**
+   * The lighthouse: its lamp tracks The Spire's illumination, and from dusk
+   * its beam goes round. When a shaft swings across the camera the lamp
+   * flares, as one does when it looks at you.
+   */
+  private updateLighthouse(dt: number): void {
     if (!this.lighthouse) return;
+    const { lamp, light, beam } = this.lighthouse;
     const level = this.districts.get('spire').light;
-    const material = this.lighthouse.lamp.material as THREE.MeshStandardMaterial;
-    material.emissiveIntensity = level * 2.2;
+    const glow = level * this.illumination.burningIn('spire');
+    beam.group.position.copy(lamp.position);
+    const facing = beam.update(dt, this.menuMode ? 0 : glow, beamInAir(this.weather.state), this.renderer.camera.position);
+    const material = lamp.material as THREE.MeshStandardMaterial;
+    material.emissiveIntensity = level * 0.5 + glow * (1.7 + 5 * facing);
     // Same physical-units correction as the street lamps, and more of it: the
     // lighthouse is the one landmark meant to be visible across the district.
-    this.lighthouse.light.intensity = level * 26;
+    light.intensity = glow * 22;
   }
 
   // ── per-frame helpers ───────────────────────────────────────────────────
@@ -2374,7 +2665,8 @@ export class PlanetScene implements IScene {
    * before the frustum test runs.
    */
   private cullBelowHorizon(): void {
-    const viewer = this.controller.smoothedPosition;
+    // From above, what is over the horizon is a longer way off.
+    const viewer = this.flyover ? this.renderer.camera.position : this.controller.smoothedPosition;
     for (const object of this.cullables) {
       object.visible = shouldBeVisible(object, viewer, PLANET_RADIUS);
     }

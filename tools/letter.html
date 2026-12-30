@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Последнее письмо</title>
+    <!--
+      Writes the last letter of the game (docs/44) and makes the link that
+      carries it. Serve with `npm run dev` and open /tools/letter.html. Nothing
+      typed here leaves the machine: the draft is kept in this browser, and the
+      letter goes only into the link you copy.
+    -->
+    <style>
+      body { margin: 0; display: grid; grid-template-columns: minmax(340px, 460px) 1fr; height: 100vh;
+             font: 15px/1.45 system-ui, "Segoe UI", sans-serif; color: #221c2b; background: #efe4cc; }
+      form { overflow-y: auto; padding: 22px 24px 40px; box-sizing: border-box; background: #f7f0df; border-right: 3px solid #221c2b; }
+      h1 { margin: 0 0 4px; font-size: 1.4rem; }
+      form p { margin: 0 0 14px; color: #5a5168; font-size: 0.9rem; }
+      label { display: block; margin: 14px 0 4px; font-weight: 600; }
+      label small { font-weight: 400; color: #5a5168; }
+      input, textarea, select { width: 100%; box-sizing: border-box; padding: 8px 10px; font: inherit; color: inherit;
+             background: #fffdf6; border: 2px solid #221c2b; border-radius: 5px; }
+      textarea { resize: vertical; }
+      .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .answer { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; margin-bottom: 8px; }
+      :is(form, #tabs) button { min-height: 42px; padding: 0 16px; font: inherit; font-weight: 600; color: inherit; cursor: pointer;
+             background: #f7f0df; border: 2px solid #221c2b; border-radius: 5px; box-shadow: 3px 3px 0 #221c2b; }
+      :is(form, #tabs) button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #221c2b; }
+      form button.main { color: #f7f0df; background: #c8402f; }
+      form :is(input, textarea, select, button):focus-visible { outline: 3px solid #c8402f; outline-offset: 2px; }
+      .row { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+      output { display: block; min-height: 1.4em; color: #5a5168; font-size: 0.88rem; }
+      #link { font: 12px/1.4 ui-monospace, Consolas, monospace; }
+      #preview { position: relative; overflow: hidden; background: url("/assets/ui/menu-key-art.webp") center / cover, #141724; }
+      #preview .lp-letter-stage { max-height: calc(100vh - 32px); }
+      #tabs { position: absolute; z-index: 5; top: 14px; right: 14px; display: flex; gap: 8px; }
+    </style>
+  </head>
+  <body>
+    <form id="form" autocomplete="off">
+      <h1>Последнее письмо</h1>
+      <p>Его находят в самом конце игры. Впишите своё, и игра покажет его вместо обычного. Текст живёт только в ссылке: ни в коде игры, ни на сервере его нет.</p>
+
+      <label for="to">Кому <small>на конверте и в начале письма</small></label>
+      <input id="to" maxlength="80" />
+      <label for="text">Письмо <small>пустая строка начинает новый абзац</small></label>
+      <textarea id="text" rows="11"></textarea>
+      <div class="pair">
+        <div><label for="from">Подпись</label><input id="from" maxlength="80" /></div>
+        <div><label for="seal">Печать <small>один знак</small></label><input id="seal" list="seals" /></div>
+      </div>
+      <datalist id="seals">
+        <option value="灯">фонарь</option><option value="祭">праздник</option><option value="縁">судьба, связь</option>
+        <option value="花">цветок</option><option value="月">луна</option><option value="福">счастье</option>
+      </datalist>
+
+      <label for="telegram">Куда придёт ответ <small>имя в Telegram, можно оставить пустым</small></label>
+      <input id="telegram" placeholder="@name" />
+      <output id="telegram-note"></output>
+
+      <label>Кнопки ответа <small>слева надпись, справа готовое сообщение</small></label>
+      <div id="answers"></div>
+      <label for="fireworks">Салют после ответа</label>
+      <select id="fireworks"><option value="round">обычный</option><option value="heart">сердце</option></select>
+
+      <label for="game">Адрес игры</label>
+      <input id="game" type="url" />
+      <div class="row">
+        <button class="main" type="button" id="copy">Скопировать ссылку</button>
+        <button type="button" id="play">Посмотреть финал с этим письмом</button>
+      </div>
+      <output id="status" role="status"></output>
+      <label for="link">Ссылка <small id="size"></small></label>
+      <textarea id="link" rows="5" readonly></textarea>
+      <p>Ссылка длинная, потому что письмо в ней целиком. В Telegram её можно спрятать под словом: выделите слово и выберите «Создать ссылку». Прочитать письмо может любой, у кого есть ссылка.</p>
+    </form>
+    <main id="preview"><div id="tabs"><button type="button" id="show-envelope">Конверт</button><button type="button" id="show-letter">Письмо</button></div></main>
+
+    <script type="module">
+      import '/src/ui/theme/tokens.css';
+      import { setLocale } from '/src/engine/i18n/Localization.ts';
+      import { localiseContent } from '/src/data/localise.ts';
+      import { LETTER } from '/src/data/letter.ts';
+      import { LetterScreen } from '/src/ui/screens/LetterScreen.ts';
+      import { decodeLetter, encodeLetter, letterUrl, telegramName, tidyLetter } from '/src/game/letter/letterLink.ts';
+
+      setLocale('ru');
+      localiseContent('ru');
+      const DRAFT = 'lumenpost.letter.draft';
+      const ANSWERS = 3;
+      const $ = (id) => document.getElementById(id);
+
+      for (let i = 0; i < ANSWERS; i++) {
+        const row = document.createElement('div');
+        row.className = 'answer';
+        for (const [kind, hint] of [['label', 'Надпись'], ['message', 'Сообщение']]) {
+          const field = document.createElement('input');
+          field.id = `${kind}-${i}`;
+          field.placeholder = hint;
+          field.setAttribute('aria-label', `${hint}, ответ ${i + 1}`);
+          row.append(field);
+        }
+        $('answers').append(row);
+      }
+
+      const fill = (letter) => {
+        $('to').value = letter.to;
+        $('text').value = letter.lines.join('\n\n');
+        $('from').value = letter.from;
+        $('seal').value = letter.seal;
+        $('telegram').value = letter.telegram;
+        $('fireworks').value = letter.fireworks;
+        for (let i = 0; i < ANSWERS; i++) {
+          $(`label-${i}`).value = letter.answers[i]?.label ?? '';
+          $(`message-${i}`).value = letter.answers[i]?.message ?? '';
+        }
+      };
+      const read = () =>
+        tidyLetter({
+          to: $('to').value,
+          lines: $('text').value.split(/\n\s*\n/),
+          from: $('from').value,
+          seal: $('seal').value,
+          telegram: $('telegram').value,
+          fireworks: $('fireworks').value,
+          answers: Array.from({ length: ANSWERS }, (_, i) => ({ label: $(`label-${i}`).value, message: $(`message-${i}`).value })),
+        });
+
+      let open = true;
+      const preview = () => {
+        document.querySelector('#preview .lp-letter')?.remove();
+        const screen = new LetterScreen(read(), { again: open, onClose: () => {} });
+        const root = screen.render();
+        root.classList.add('lp-screen', 'lp-root');
+        // The answers are for reading here, not for sending.
+        root.addEventListener('click', (event) => event.target.closest('a') && event.preventDefault(), true);
+        $('preview').append(root);
+      };
+      const refresh = () => {
+        const letter = read();
+        const ready = letter.lines.length > 0;
+        const link = ready ? letterUrl($('game').value || location.origin + '/', letter) : '';
+        $('link').value = link;
+        $('size').textContent = ready ? `${link.length} знаков` : 'письмо пока пустое';
+        $('copy').disabled = $('play').disabled = !ready;
+        const name = telegramName($('telegram').value);
+        $('telegram-note').textContent = name
+          ? `Откроется чат с @${name}, сообщение будет уже написано.`
+          : $('telegram').value.trim()
+            ? 'Это не похоже на имя в Telegram: латинские буквы, цифры и «_», от четырёх знаков.'
+            : 'Без имени ответ останется в игре: салют будет, сообщения вам не придёт.';
+        try {
+          localStorage.setItem(DRAFT, JSON.stringify({ code: ready ? encodeLetter(letter) : '', game: $('game').value }));
+        } catch { /* the draft is a convenience */ }
+        preview();
+      };
+
+      const kept = JSON.parse(localStorage.getItem(DRAFT) ?? '{}');
+      fill((kept.code && decodeLetter(kept.code)) || LETTER);
+      $('game').value = kept.game || location.origin + '/';
+      $('form').addEventListener('input', refresh);
+      $('form').addEventListener('submit', (event) => event.preventDefault());
+      $('show-envelope').addEventListener('click', () => { open = false; preview(); });
+      $('show-letter').addEventListener('click', () => { open = true; preview(); });
+      $('play').addEventListener('click', () => window.open(letterUrl(`${location.origin}/?finale&lang=ru`, read()), '_blank'));
+      $('copy').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText($('link').value);
+          $('status').textContent = 'Ссылка скопирована.';
+        } catch {
+          $('link').select();
+          $('status').textContent = 'Скопируйте выделенную ссылку вручную.';
+        }
+      });
+      refresh();
+    </script>
+  </body>
+</html>
