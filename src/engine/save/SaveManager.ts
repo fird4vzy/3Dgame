@@ -121,18 +121,23 @@ export class SaveManager {
 }
 
 /** localStorage can throw on access in private mode; degrade to a no-op. */
-function safeLocalStorage(): StorageLike {
+export function safeLocalStorage(): StorageLike {
   try {
     const probe = '__lumenpost_probe__';
     window.localStorage.setItem(probe, '1');
     window.localStorage.removeItem(probe);
     return window.localStorage;
   } catch {
-    const memory = new Map<string, string>();
-    return {
-      getItem: (k) => memory.get(k) ?? null,
-      setItem: (k, v) => void memory.set(k, v),
-      removeItem: (k) => void memory.delete(k),
-    };
+    return memoryStorage();
   }
+}
+
+/** Storage that lasts as long as the page: for a browser that has none, and for a rehearsal. */
+export function memoryStorage(): StorageLike {
+  const memory = new Map<string, string>();
+  return {
+    getItem: (k) => memory.get(k) ?? null,
+    setItem: (k, v) => void memory.set(k, v),
+    removeItem: (k) => void memory.delete(k),
+  };
 }

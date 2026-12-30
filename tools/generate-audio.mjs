@@ -422,6 +422,26 @@ function plop() {
   return normalise(out, 0.45);
 }
 
+/** The last letter: the wax snaps, the paper is unfolded in three pulls, and a small warm chord opens under it. */
+function letter() {
+  const out = sfxBuffer(2.6);
+  noiseBurst(out, { start: 0, duration: 0.035, gain: 0.5, lowpass: 0.8, highpass: 0.7 });
+  note(out, { start: 0, duration: 0.07, frequency: 190, gain: 0.3, wave: 'triangle', env: [0.002, 0.03, 0.1, 0.03] });
+  for (const [start, duration, gain] of [[0.16, 0.13, 0.2], [0.36, 0.17, 0.24], [0.62, 0.22, 0.16]]) {
+    // Paper crackles rather than hisses: a run of tiny bursts, not one long one.
+    for (let t = 0; t < duration; t += 0.011 + Math.random() * 0.012) {
+      noiseBurst(out, { start: start + t, duration: 0.012, gain: gain * (0.4 + Math.random() * 0.6), lowpass: 0.7, highpass: 0.8 });
+    }
+  }
+  for (const [i, pitch] of ['A3', 'E4', 'A4', 'C5', 'E5'].entries()) {
+    note(out, {
+      start: 0.62 + i * 0.11, duration: 1.8 - i * 0.08,
+      frequency: hz(pitch), gain: 0.15 - i * 0.015, wave: 'sine', env: [0.02, 0.7, 0.25, 0.8],
+    });
+  }
+  return normalise(out, 0.45);
+}
+
 function jump() {
   const out = sfxBuffer(0.3);
   for (let i = 0; i < 3; i++) {
@@ -792,6 +812,7 @@ const SFX = {
   sfx_plop: plop,
   sfx_thunder: thunder,
   sfx_gull: gull,
+  sfx_letter: letter,
   sfx_jump: jump,
   sfx_land_soft: () => land(false),
   sfx_land_hard: () => land(true),

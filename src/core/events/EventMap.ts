@@ -109,6 +109,10 @@ export interface EventMap {
   'festival:started': void;
   /** A firework went off there. */
   'festival:burst': Vec3Like;
+  /** She went to Bea about the letter still in the bag (docs/44). */
+  'letter:asked': void;
+  /** The seal is broken. */
+  'letter:opened': void;
   /** A drop off a roof's edge, after rain (docs/36). */
   'weather:drip': Vec3Like;
   /** Thunder reaches her: how far the strike was, 0 near to 1 far (docs/41). */

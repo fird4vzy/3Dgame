@@ -1,6 +1,7 @@
 import { CONTRACTS, DISTRICTS, NPCS, type DialogueNode, type DistrictId } from './content';
 import { COURSES, POSTCARDS, RANKS, SMALL_TALK, SOUVENIRS, STAMPS } from './activities';
 import { SPELLS, type SpellId } from './spells';
+import { LETTER, LETTER_SCENE } from './letter';
 import { RU } from './locales/ru';
 
 /**
@@ -22,6 +23,8 @@ export interface ContentLocale {
   /** In the order of `RANKS`. */
   ranks: Array<{ title: string; reward?: { name: string; note: string } }>;
   spells: Record<SpellId, { name: string; note: string; from: string }>;
+  /** The letter the game comes with, its answers in order, and how Bea hands it over. */
+  letter: { to: string; lines: string[]; from: string; answers: string[]; scene: string[] };
 }
 
 export const CONTENT_LOCALES: Record<string, ContentLocale> = { ru: RU };
@@ -35,6 +38,7 @@ function snapshot(): ContentLocale {
   for (const contract of CONTRACTS) {
     for (const line of [...contract.onAccept, ...contract.onDeliver]) speakers.set(line, line.speaker);
   }
+  for (const line of LETTER_SCENE) speakers.set(line, line.speaker);
   const byId = <T extends { id: string }, V>(list: readonly T[], pick: (item: T) => V): Record<string, V> =>
     Object.fromEntries(list.map((item) => [item.id, pick(item)]));
   return {
@@ -61,6 +65,13 @@ function snapshot(): ContentLocale {
       SpellId,
       { name: string; note: string; from: string }
     >,
+    letter: {
+      to: LETTER.to,
+      lines: [...LETTER.lines],
+      from: LETTER.from,
+      answers: LETTER.answers.map((answer) => answer.label),
+      scene: LETTER_SCENE.map((line) => line.text),
+    },
   };
 }
 
@@ -139,4 +150,17 @@ export function localiseContent(code: string): void {
     const words = table?.spells[spell.id] ?? base.spells[spell.id];
     if (words) Object.assign(spell, words);
   }
+
+  const letter = table?.letter ?? base.letter;
+  LETTER.to = letter.to;
+  LETTER.lines = [...letter.lines];
+  LETTER.from = letter.from;
+  LETTER.answers.forEach((answer, i) => {
+    answer.label = letter.answers[i] ?? base.letter.answers[i] ?? answer.label;
+  });
+  LETTER_SCENE.forEach((line, i) => {
+    line.text = letter.scene[i] ?? base.letter.scene[i] ?? line.text;
+    const authored = speakers.get(line) ?? line.speaker;
+    line.speaker = speakerName.get(authored) ?? authored;
+  });
 }

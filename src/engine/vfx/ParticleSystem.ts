@@ -73,9 +73,12 @@ export class ParticleSystem {
       blendDst: THREE.OneFactor,
       blendSrcAlpha: THREE.ZeroFactor,
       blendDstAlpha: THREE.OneFactor,
-      // Colour comes from the instance attribute, not the material, so one
-      // system serves every emitter regardless of palette.
-      vertexColors: true,
+      // Colour comes from the instances, not the material, so one system
+      // serves every emitter regardless of palette. And not `vertexColors`:
+      // the quad has none, an attribute that is not there reads as black, and
+      // black added to the frame is nothing. Every spark, puff and firework
+      // in the game was that from the first commit on, heard and never seen
+      // (docs/44).
       toneMapped: false,
     });
 

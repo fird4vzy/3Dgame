@@ -19,6 +19,8 @@ export interface JournalStep {
   state: 'done' | 'now' | 'later';
   /** A word on the right: a rating, or "Now". */
   tag?: string;
+  /** Something to do about it, on a button in the tag's place. */
+  action?: { label: string; run(): void };
 }
 
 export interface JournalView {
@@ -57,6 +59,8 @@ export class JournalScreen implements UIScreen {
   private tab: Tab = 'story';
   private body!: HTMLElement;
   private readonly tabs = new Map<Tab, HTMLElement>();
+  /** Something is open on top of the book, and the keys are its. */
+  private covered = false;
 
   constructor(
     private readonly view: JournalView,
@@ -140,8 +144,13 @@ export class JournalScreen implements UIScreen {
     return true;
   }
 
+  setCovered(covered: boolean): void {
+    this.covered = covered;
+  }
+
   /** Tab closes the book it opened; the arrows turn its pages. */
   private onKey = (event: KeyboardEvent): void => {
+    if (this.covered) return;
     if (event.code === 'Tab' || event.code === 'KeyJ') {
       event.preventDefault();
       this.onClose();
@@ -168,7 +177,12 @@ export class JournalScreen implements UIScreen {
       item.dataset.state = step.state;
       const text = el('div');
       text.append(el('b', '', step.title), el('span', '', step.detail));
-      item.append(text, el('em', '', step.tag ?? ''));
+      if (step.action) {
+        const button = el('button', 'lp-btn lp-btn--quiet lp-step-action', step.action.label) as HTMLButtonElement;
+        button.type = 'button';
+        button.addEventListener('click', step.action.run);
+        item.append(text, button);
+      } else item.append(text, el('em', '', step.tag ?? ''));
       list.append(item);
     }
     return list;

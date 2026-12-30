@@ -189,6 +189,8 @@ function softDot(): THREE.Texture {
   }
 
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   _dot = texture;
   return texture;

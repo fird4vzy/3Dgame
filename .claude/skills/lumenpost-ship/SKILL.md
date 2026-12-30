@@ -20,6 +20,7 @@ If the change is visible or touches movement/quests (dev server running):
 ```bash
 npm run test:e2e
 npm run test:play     # regenerates playthrough.png — Read it before committing
+npm run test:ending   # the last delivery, the letter, a finished save: about half a minute
 ```
 
 CI also enforces gzipped JS ≤ 6 MB.

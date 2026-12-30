@@ -158,6 +158,10 @@ export class SoundBoard {
       this.playAt('sfx_plop', position, { volume: 0.4, pitchVariation: 2.5, priority: 0 });
     });
 
+    this.bus.on('letter:opened', () => {
+      this.play('sfx_letter', { volume: 0.7, priority: 4 });
+    });
+
     this.bus.on('player:jumped', () => {
       this.play('sfx_jump', { volume: 0.5, pitchVariation: 1.5, priority: 1 });
     });

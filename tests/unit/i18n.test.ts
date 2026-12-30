@@ -8,6 +8,7 @@ import { RU } from '../../src/data/locales/ru';
 import { CONTRACTS, DISTRICTS, NPCS } from '../../src/data/content';
 import { COURSES, POSTCARDS, RANKS, SMALL_TALK, SOUVENIRS, STAMPS } from '../../src/data/activities';
 import { SPELLS } from '../../src/data/spells';
+import { LETTER, LETTER_SCENE } from '../../src/data/letter';
 
 const EN = en as Record<string, string>;
 const RU_UI = ru as Record<string, string>;
@@ -27,6 +28,8 @@ function storyText(): string[] {
     ...Object.values(SMALL_TALK).flatMap((talk) => [...talk.dark, ...talk.lit]),
     ...RANKS.flatMap((r) => [r.title, ...(r.reward ? [r.reward.name, r.reward.note] : [])]),
     ...SPELLS.flatMap((s) => [s.name, s.note, s.from]),
+    ...[LETTER.to, ...LETTER.lines, LETTER.from, ...LETTER.answers.map((a) => a.label)],
+    ...LETTER_SCENE.flatMap((line) => [line.speaker, line.text]),
   ];
 }
 

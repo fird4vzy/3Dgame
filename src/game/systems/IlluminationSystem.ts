@@ -17,8 +17,39 @@ const IGNITE_SECONDS = 3.0;
 const STEM_FADE_MS = 2500;
 
 const _colour = new THREE.Color();
-/** What a candle behind paper looks like. Every district's light leans to it. */
-const LANTERN = new THREE.Color('#ffc27a');
+/**
+ * What a candle behind paper looks like. Every district's light leans to it.
+ *
+ * Redder than it was (#ffc27a): light is multiplied by what it falls on, and
+ * that amber on spring grass came out a pure yellow-green with no blue in it
+ * at all, the colour of a highlighter (docs/43).
+ */
+const LANTERN = new THREE.Color('#ffae78');
+
+/** A street lamp at full strength; a light that is something else says so in `userData.candela`. */
+const LAMP_CANDELA = 13;
+/** How long a lamp that has just been brought its light burns on in daylight. */
+const FLARE_SECONDS = 7;
+/** What the paper of a lit lamp keeps of its glow at noon. Its light keeps none. */
+const PAPER_BY_DAY = 0.16;
+
+/**
+ * How brightly lit lamps burn, by the hour and the weather: they come up with
+ * the golden hour, are out by mid-morning, and are lit again under a downpour
+ * or in thick mist (docs/43).
+ *
+ * They used to burn at full strength all day, so noon had yellow pools round
+ * every post and lighting a district changed nothing you could see at night
+ * that was not there at midday.
+ */
+export function lampsBurn(sunHeight: number, weather: { rain: number; mist: number }): number {
+  const dusk = 1 - THREE.MathUtils.smoothstep(sunHeight, 0.04, 0.3);
+  const gloom = Math.max(
+    0.6 * THREE.MathUtils.smoothstep(weather.rain, 0.25, 0.9),
+    0.4 * THREE.MathUtils.smoothstep(weather.mist, 0.4, 1),
+  );
+  return Math.max(dusk, gloom);
+}
 
 /**
  * The core hook: delivering to a district wakes it up.
@@ -36,6 +67,10 @@ export class IlluminationSystem {
   private readonly lampsByDistrict = new Map<DistrictId, DistrictLamps>();
   private readonly dormant = new Map<DistrictId, THREE.Object3D[]>();
   private readonly igniting = new Map<DistrictId, number>();
+  /** Districts lit a moment ago, whose lamps burn whatever the hour: seconds left. */
+  private readonly flares = new Map<DistrictId, number>();
+  /** How brightly lit lamps burn now (`lampsBurn`). Night until told otherwise. */
+  private burning = 1;
 
   // The sky, sun and ambient follow total illumination too, but they belong to
   // `Environment`, which reads it every frame. Owning them here as well meant
@@ -63,6 +98,7 @@ export class IlluminationSystem {
 
     runtime.lit = true;
     this.igniting.set(district, 0);
+    this.flares.set(district, IGNITE_SECONDS + FLARE_SECONDS);
     this.bus.emit('district:igniting', { district });
 
     // The stem ramp starts with the lamps so sound and light land together.
@@ -71,7 +107,26 @@ export class IlluminationSystem {
     this.bus.emit('music:stemEnabled', { stem });
   }
 
-  /** Restore a loaded save: districts snap to lit with no animation. */
+  /**
+   * How brightly lit lamps burn at this hour, in this weather (`lampsBurn`).
+   * Called every frame; does nothing until it has changed enough to see.
+   */
+  setBurning(level: number): void {
+    if (Math.abs(level - this.burning) < 0.004) return;
+    this.burning = level;
+    for (const runtime of this.districts.all) if (runtime.lit) this.applyLight(runtime, runtime.light);
+  }
+
+  /**
+   * How brightly lit lamps burn in a district now, 0–1: by the hour, except
+   * that one just lit burns at full strength whatever the hour and settles to
+   * it over a few seconds. A delivery at noon is still seen to light the lamps.
+   */
+  burningIn(district: DistrictId): number {
+    const left = this.flares.get(district) ?? 0;
+    return Math.max(this.burning, THREE.MathUtils.smoothstep(left, 0, FLARE_SECONDS));
+  }
+
   /**
    * Put every district back to dark, for a fresh run.
    *
@@ -82,6 +137,7 @@ export class IlluminationSystem {
    */
   reset(): void {
     this.igniting.clear();
+    this.flares.clear();
     for (const runtime of this.districts.all) {
       runtime.lit = false;
       runtime.light = 0;
@@ -92,6 +148,7 @@ export class IlluminationSystem {
     }
   }
 
+  /** Restore a loaded save: districts snap to lit with no animation. */
   restore(litDistricts: readonly string[]): void {
     for (const id of litDistricts) {
       const runtime = this.districts.all.find((d) => d.def.id === id);
@@ -104,6 +161,12 @@ export class IlluminationSystem {
   }
 
   update(dt: number): void {
+    // Lamps lit a moment ago settle to the hour.
+    for (const [district, left] of [...this.flares]) {
+      if (left > dt) this.flares.set(district, left - dt);
+      else this.flares.delete(district);
+      if (!this.igniting.has(district)) this.applyLight(this.districts.get(district), this.districts.get(district).light);
+    }
     if (this.igniting.size === 0) return;
 
     for (const [district, elapsed] of [...this.igniting]) {
@@ -138,7 +201,8 @@ export class IlluminationSystem {
     // The district's own colour, warmed most of the way to lantern light: a
     // paper lantern glowing pure green or blue reads as a neon sign. Enough
     // of the hue survives to tell the districts apart.
-    _colour.set(runtime.def.litColour).lerp(LANTERN, 0.6);
+    _colour.set(runtime.def.litColour).lerp(LANTERN, 0.78);
+    const strength = this.burningIn(runtime.def.id);
 
     for (let i = 0; i < lamps.lights.length; i++) {
       // Each lamp has its own delay, so they catch one after another.
@@ -160,7 +224,7 @@ export class IlluminationSystem {
         // standing next to, and there is no single number that works at both
         // ends. Tuned against real bloom — the first pass at this was set on a
         // machine where post-processing was off and came out far too hot.
-        light.intensity = local * 16;
+        light.intensity = local * strength * ((light.userData.candela as number | undefined) ?? LAMP_CANDELA);
         light.color.copy(_colour);
       }
 
@@ -169,8 +233,9 @@ export class IlluminationSystem {
         const material = bulb.material as THREE.MeshStandardMaterial;
         // The bulb has to read as lit *without* bloom, because bloom is off on
         // the low quality tier — and a player on integrated graphics still
-        // needs to see that the district came back.
-        material.emissiveIntensity = local * 3.2;
+        // needs to see that the district came back. By day the paper keeps a
+        // little of it: a lamp that is lit but outshone, not one that is out.
+        material.emissiveIntensity = local * 3.2 * Math.max(PAPER_BY_DAY, strength);
         material.emissive.copy(_colour);
       }
     }

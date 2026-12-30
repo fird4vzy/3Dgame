@@ -107,9 +107,9 @@ export class PostFX {
     if (this.bloom) this.bloom.intensity = intensity;
   }
 
-  /** How far the grade paints the picture as night (see GradeEffect). */
-  setNight(amount: number): void {
-    this.grade?.setNight(amount);
+  /** How far the grade paints the picture as night, and how much lamps light it (see GradeEffect). */
+  setNight(amount: number, lamps = amount): void {
+    this.grade?.setNight(amount, lamps);
   }
 
   /** How overcast the grade makes the picture: duller and softer (see GradeEffect). */

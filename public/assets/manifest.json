@@ -200,6 +200,12 @@
           "type": "audio",
           "url": "assets/audio/sfx/sfx_gull.{ext}",
           "bytes": 13338
+        },
+        {
+          "id": "sfx_letter",
+          "type": "audio",
+          "url": "assets/audio/sfx/sfx_letter.{ext}",
+          "bytes": 28621
         }
       ]
     },
