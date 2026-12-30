@@ -49,6 +49,7 @@ export class DialogueOverlay {
 
     this.root.addEventListener('click', () => this.advanceOrComplete());
     window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('pointerdown', this.onPointerDown);
 
     this.bus.on('dialogue:started', () => this.open());
     this.bus.on('dialogue:line', ({ speaker, text }) => this.setLine(speaker, text));
@@ -74,6 +75,7 @@ export class DialogueOverlay {
 
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('pointerdown', this.onPointerDown);
     this.root.remove();
   }
 
@@ -83,6 +85,14 @@ export class DialogueOverlay {
       event.preventDefault();
       this.advanceOrComplete();
     }
+  };
+
+  /** A finger moves it on from anywhere: people tap what they are looking at, and that is her, not the bubble. */
+  private onPointerDown = (event: PointerEvent): void => {
+    if (!this.active || event.pointerType !== 'touch') return;
+    // On the bubble itself the click does it.
+    if (event.target instanceof Node && this.root.contains(event.target)) return;
+    this.advanceOrComplete();
   };
 
   /**

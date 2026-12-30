@@ -2,6 +2,21 @@ import type { EventBus } from '@core/events/EventBus';
 import type { InputManager } from '@engine/input/InputManager';
 import type { ButtonAction } from '@engine/input/actions';
 import { t } from '@engine/i18n/Localization';
+import type { Hud } from './Hud';
+
+/**
+ * Drawn, not written: "ГОВОРИТЬ" does not fit in a circle a thumb wide, and a
+ * picture is the same in every language. The word is still there to be read out.
+ */
+const ICONS = {
+  talk: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/>',
+  jump: '<path d="M12 16V4M6.5 9.5 12 4l5.5 5.5M6 20h12"/>',
+  photo: '<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.4"/>',
+  book: '<path d="M12 6.5C10 5 7 4.6 4 4.9v13c3-.3 6 .1 8 1.6 2-1.5 5-1.9 8-1.6v-13c-3-.3-6 .1-8 1.6zM12 6.5v13"/>',
+  pause: '<path d="M9 5.5v13M15 5.5v13"/>',
+  shutter: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/>',
+  away: '<path d="M6 6l12 12M18 6 6 18"/>',
+} as const;
 
 /**
  * On-screen controls for a phone or a tablet.
@@ -12,9 +27,12 @@ import { t } from '@engine/i18n/Localization';
  * cannot start the first conversation of is not a game that works on a phone,
  * however well the canvas fits the screen.
  *
- * So: the stick is drawn where the thumb lands, and four things the thumbs
- * cannot say by dragging get buttons (how fast to go is how far the stick is pushed). They appear the first time the screen
- * is touched and go away again when a key or a pad is used.
+ * So: the stick is drawn where the thumb lands, and the things thumbs cannot
+ * say by dragging get buttons (how fast to go is how far the stick is pushed).
+ * The bubble that says "Talk" is one too, since that is where a finger goes
+ * first. They appear the first time the screen is touched, go away again when a
+ * key or a pad is used, and are part of the HUD: gone from the menu, a
+ * conversation and the story's pages along with the rest of it.
  */
 export class TouchControls {
   private readonly root: HTMLElement;
@@ -25,7 +43,7 @@ export class TouchControls {
   private used = false;
 
   constructor(
-    parent: HTMLElement,
+    hud: Hud,
     private readonly input: InputManager,
     private readonly bus: EventBus,
   ) {
@@ -43,21 +61,28 @@ export class TouchControls {
 
     const buttons = document.createElement('div');
     buttons.className = 'lp-touch-buttons';
-    buttons.append(
-      this.hold('camera', t('controls.photo')),
-      this.hold('jump', t('controls.jump')),
-      this.hold('interact', t('controls.talk'), true),
-    );
+    const camera = this.button('photo', t('controls.photo'));
+    const jump = this.button('jump', t('controls.jump'));
+    const main = this.button('talk', t('controls.talk'), true);
+    buttons.append(this.holds('camera', camera), this.holds('jump', jump), this.holds('interact', main));
+    this.holds('interact', hud.prompt);
+    // With the camera up the same two buttons take the picture and put it away.
+    this.bus.on('photo:modeChanged', ({ active }) => {
+      this.draw(camera, active ? 'away' : 'photo', t(active ? 'controls.putAway' : 'controls.photo'));
+      this.draw(main, active ? 'shutter' : 'talk', t(active ? 'controls.takePicture' : 'controls.talk'));
+      jump.style.visibility = active ? 'hidden' : '';
+    });
 
     const top = document.createElement('div');
     top.className = 'lp-touch-top';
-    top.append(
-      this.tap(t('glyph.book'), () => this.bus.emit('ui:requestJournal')),
-      this.tap('II', () => this.bus.emit('ui:requestPause')),
-    );
+    const journal = this.button('book', t('controls.journal'));
+    journal.addEventListener('click', () => this.bus.emit('ui:requestJournal'));
+    const pause = this.button('pause', t('pause.title'));
+    pause.addEventListener('click', () => this.bus.emit('ui:requestPause'));
+    top.append(journal, pause);
 
     this.root.append(this.stick, this.hint, buttons, top);
-    parent.appendChild(this.root);
+    hud.root.appendChild(this.root);
 
     // Coarse pointers get the controls straight away; anything else, the
     // first time a finger actually lands.
@@ -95,36 +120,36 @@ export class TouchControls {
     this.root.dataset.shown = String(shown);
   }
 
-  /** A button that is down for as long as the finger is. */
-  private hold(action: ButtonAction, label: string, main = false): HTMLElement {
+  private button(icon: keyof typeof ICONS, label: string, main = false): HTMLElement {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `lp-touch-btn${main ? ' lp-touch-btn--main' : ''}`;
-    button.textContent = label;
-    button.setAttribute('aria-label', label);
-    const down = (event: PointerEvent): void => {
-      event.preventDefault();
-      button.setPointerCapture?.(event.pointerId);
-      button.dataset.down = 'true';
-      this.input.pressTouchButton(action);
-    };
-    const up = (): void => {
-      button.dataset.down = 'false';
-      this.input.releaseTouchButton(action);
-    };
-    button.addEventListener('pointerdown', down);
-    button.addEventListener('pointerup', up);
-    button.addEventListener('pointercancel', up);
+    this.draw(button, icon, label);
     return button;
   }
 
-  private tap(label: string, onTap: () => void): HTMLElement {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'lp-touch-btn';
-    button.textContent = label;
-    button.setAttribute('aria-label', label === 'II' ? t('pause.title') : t('controls.journal'));
-    button.addEventListener('click', onTap);
-    return button;
+  private draw(button: HTMLElement, icon: keyof typeof ICONS, label: string): void {
+    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>`;
+    button.setAttribute('aria-label', label);
+  }
+
+  /** Makes an element a button that is down for as long as the finger is. */
+  private holds(action: ButtonAction, element: HTMLElement): HTMLElement {
+    const up = (): void => {
+      element.dataset.down = 'false';
+      this.input.releaseTouchButton(action);
+    };
+    element.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      element.setPointerCapture?.(event.pointerId);
+      element.dataset.down = 'true';
+      this.input.pressTouchButton(action);
+    });
+    element.addEventListener('pointerup', up);
+    element.addEventListener('pointercancel', up);
+    // The press can take the button away from under the finger: a conversation
+    // hides the HUD. It must not stay down.
+    element.addEventListener('lostpointercapture', up);
+    return element;
   }
 }

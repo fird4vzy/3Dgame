@@ -46,8 +46,8 @@ seal, up to three answers, and a Telegram name for the answer to go to, if any.
 It shows the letter as it will look and makes a link.
 
 The letter is in the link and nowhere else: in the part after the `#`, which a
-browser does not send to the server. The game takes it out of the address bar
-as it starts and keeps it on the device.
+browser does not send to the server. The game keeps it on the device, and takes
+it out of the address once it has been read (docs/45).
 
 - A character costs one byte if it is a common one (Latin, Russian, the usual
   punctuation) and three if not, then base64. Six hundred characters of
@@ -85,6 +85,7 @@ at worst.
 
 ## Tests
 
-`npm run test:ending` walks it in a browser three ways at once, in about half a
+`npm run test:ending` walks it in a browser four ways at once, in about half a
 minute: from the last delivery; with a letter from a link, one that tries to be
-markup; and in a finished game saved by the version before this one.
+markup; on a phone, by thumb (docs/45); and in a finished game saved by the
+version before this one.

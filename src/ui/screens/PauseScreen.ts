@@ -79,7 +79,7 @@ export class PauseScreen implements UIScreen {
     bottom.append(this.button(t('pause.quit'), () => this.bus.emit('ui:requestQuit')));
 
     const hint = document.createElement('p');
-    hint.className = 'lp-hint';
+    hint.className = 'lp-hint lp-hint--keys';
     hint.textContent = t('pause.hint');
 
     panel.append(title, sub, top, ...settingsControls(this.bus, this.settings), bottom, hint);

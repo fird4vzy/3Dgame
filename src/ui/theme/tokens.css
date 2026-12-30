@@ -502,6 +502,9 @@
 /* ── intro: three panels ─────────────────────────────────────────────────── */
 .lp-intro {
   background: var(--lp-tone-light), var(--lp-paper);
+  /* Taller than the smallest screens: scrolled, never cut off at the top. */
+  place-content: safe center;
+  overflow-y: auto;
 }
 .lp-intro-page {
   display: grid;
@@ -578,9 +581,43 @@
   .lp-intro-page {
     grid-template-columns: 1fr;
   }
-  .lp-intro-panel {
-    min-height: 120px;
+  /* The drawing beside its words. Under them there was no seeing it. */
+  .lp-intro-panel:nth-child(n) {
+    min-height: clamp(112px, 19vh, 180px);
+    padding: 12px 14px 12px calc(38% + 14px);
+    justify-content: center;
+    background-color: var(--lp-paper);
+    background-size: 38% 100%;
+    background-repeat: no-repeat;
     transform: none !important;
+  }
+  .lp-intro-art {
+    right: 62%;
+    border-right: var(--lp-outline-w) solid var(--lp-ink);
+  }
+  .lp-intro-caption {
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+}
+/* A small phone, with the browser's own bars on it: all of it, still, and the way on. */
+@media (max-width: 720px) and (max-height: 640px) {
+  .lp-intro-page {
+    gap: 9px;
+  }
+  .lp-intro-panel:nth-child(n) {
+    min-height: 92px;
+    padding-block: 8px;
+  }
+  .lp-intro-caption {
+    font-size: 0.84rem;
+    line-height: 1.3;
+  }
+  .lp-intro-foot {
+    gap: 10px;
+    margin-top: 12px;
   }
 }
 
@@ -670,6 +707,23 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/*
+ * The minimap. Bottom right, not top right: toasts stack down the top right
+ * corner and would sit straight on top of it.
+ */
+.lp-dial {
+  position: absolute;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(247, 240, 223, 0.9);
+  border: 3px solid var(--lp-ink);
+  box-shadow: 4px 4px 0 var(--lp-ink);
+  pointer-events: none;
+  transition: opacity 300ms ease;
 }
 
 /* The clock: over the minimap, right-aligned with it. */
@@ -1549,11 +1603,20 @@
   background: var(--lp-paper);
   color: var(--lp-ink);
   box-shadow: var(--lp-lift-small);
-  font: 700 0.72rem/1 var(--lp-font-body);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  display: grid;
+  place-items: center;
+  padding: 0;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
+}
+.lp-touch-btn svg {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .lp-touch-btn:active,
 .lp-touch-btn[data-down="true"] {
@@ -1576,7 +1639,30 @@
 .lp-touch-top .lp-touch-btn {
   width: 46px;
   height: 46px;
-  font-size: 0.6rem;
+}
+.lp-touch-top .lp-touch-btn svg {
+  width: 23px;
+  height: 23px;
+}
+
+@media (pointer: coarse) {
+  /* The bubble is pressed as readily as the button that does the same. */
+  .lp-prompt[data-shown="true"] {
+    pointer-events: auto;
+    touch-action: none;
+  }
+  .lp-prompt[data-down="true"] {
+    background: var(--lp-paper-shade);
+  }
+  /* Nobody is told about keys who has none. */
+  .lp-hint--keys,
+  .lp-viewfinder-help {
+    display: none;
+  }
+  /* Under the journal and the pause button, not over them. */
+  .lp-toasts {
+    top: calc(122px + env(safe-area-inset-top));
+  }
 }
 
 /* ── report: the festival ────────────────────────────────────────────────── */
@@ -1614,6 +1700,78 @@
   }
   .lp-compass {
     padding: 5px 8px;
+  }
+}
+
+/*
+ * A phone held upright. There is no room beside the thumbs, so the foot of the
+ * screen is theirs alone: the stick on the left, the buttons on the right. The
+ * seals go in a row above them, and what is only looked at goes to the top: the
+ * dial, small, under the journal and the pause button, with the clock under it,
+ * and the way to go in the middle, below the caption.
+ */
+@media (pointer: coarse) and (orientation: portrait) {
+  .lp-touch-buttons {
+    right: calc(16px + env(safe-area-inset-right));
+    bottom: calc(34px + env(safe-area-inset-bottom));
+  }
+  .lp-stick-hint {
+    left: calc(20px + env(safe-area-inset-left));
+    bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+  .lp-spells {
+    left: 50%;
+    bottom: calc(136px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+  }
+  .lp-parcel {
+    left: calc(14px + env(safe-area-inset-left));
+    bottom: calc(200px + env(safe-area-inset-bottom));
+  }
+  .lp-found,
+  .lp-spell-note {
+    bottom: calc(206px + env(safe-area-inset-bottom));
+  }
+  .lp-spell-note {
+    left: 50%;
+    transform: translate(-50%, 8px) rotate(-0.6deg);
+  }
+  .lp-spell-note[data-shown="true"] {
+    transform: translate(-50%, 0) rotate(-0.6deg);
+  }
+  .lp-dial {
+    top: calc(124px + env(safe-area-inset-top));
+    right: calc(14px + env(safe-area-inset-right));
+    bottom: auto;
+    transform: scale(0.68);
+    transform-origin: top right;
+  }
+  .lp-clock {
+    top: calc(236px + env(safe-area-inset-top));
+    right: calc(14px + env(safe-area-inset-right));
+    bottom: auto;
+  }
+  .lp-objective {
+    /* As far as the two buttons. */
+    max-width: calc(100vw - 142px);
+  }
+  .lp-compass {
+    /* Level with the middle of the dial. */
+    top: calc(156px + env(safe-area-inset-top));
+    padding: 5px 12px 5px 8px;
+  }
+  .lp-compass-label {
+    display: block;
+  }
+  .lp-course {
+    top: calc(192px + env(safe-area-inset-top));
+  }
+  .lp-toasts {
+    top: calc(192px + env(safe-area-inset-top));
+    right: auto;
+    left: calc(14px + env(safe-area-inset-left));
+    align-items: flex-start;
+    max-width: 62vw;
   }
 }
 

@@ -28,7 +28,11 @@ const PANELS: Array<{ caption: string; art: string }> = [
 export class IntroScreen implements UIScreen {
   readonly id = 'intro';
 
-  constructor(private readonly onDone: () => void) {}
+  constructor(
+    private readonly onDone: () => void,
+    /** On a phone the journal is a button, not a key. */
+    private readonly touch = false,
+  ) {}
 
   render(): HTMLElement {
     const root = document.createElement('div');
@@ -62,7 +66,7 @@ export class IntroScreen implements UIScreen {
     hint.className = 'lp-hint';
     hint.style.margin = '0';
     hint.style.maxWidth = '46ch';
-    hint.textContent = t('intro.hint');
+    hint.textContent = t(this.touch ? 'intro.hintTouch' : 'intro.hint');
     const go = document.createElement('button');
     go.type = 'button';
     go.className = 'lp-btn lp-btn--primary';
