@@ -82,7 +82,7 @@
       import { localiseContent } from '/src/data/localise.ts';
       import { LETTER } from '/src/data/letter.ts';
       import { LetterScreen } from '/src/ui/screens/LetterScreen.ts';
-      import { decodeLetter, encodeLetter, letterUrl, telegramName, tidyLetter } from '/src/game/letter/letterLink.ts';
+      import { codeInHash, decodeLetter, encodeLetter, letterUrl, telegramName, tidyLetter } from '/src/game/letter/letterLink.ts';
       import { homepage } from '/package.json';
 
       setLocale('ru');
@@ -160,7 +160,14 @@
       };
 
       const kept = JSON.parse(localStorage.getItem(DRAFT) ?? '{}');
-      fill((kept.code && decodeLetter(kept.code)) || LETTER);
+      const draft = kept.code ? decodeLetter(kept.code) : null;
+      // Opened by a link with a letter in it: that letter, to go on from. A draft
+      // somebody has written here is not thrown away without asking.
+      const sent = decodeLetter(codeInHash(location.hash) ?? '');
+      const own = draft && encodeLetter({ ...draft, telegram: '' }) !== encodeLetter(LETTER);
+      const take = sent && (!own || confirm('Здесь уже есть ваш черновик. Заменить его письмом из ссылки?'));
+      fill(take ? { ...sent, telegram: sent.telegram || draft?.telegram || '' } : (draft ?? LETTER));
+      if (location.hash) history.replaceState(null, '', location.pathname);
       $('game').value = kept.game && !isHere(kept.game) ? kept.game : homepage;
       $('form').addEventListener('input', refresh);
       $('form').addEventListener('submit', (event) => event.preventDefault());
